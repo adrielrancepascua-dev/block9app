@@ -28,7 +28,7 @@ export default function Announcements({
 }) {
   if (!items.length) return null;
   return (
-    <div className="space-y-2.5">
+    <div data-tour="announcements" className="space-y-2.5">
       {items.map((item) => (
         <article
           key={item.id}

@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 
-const AUTH_PATHS = new Set(["/login", "/register", "/welcome"]);
+const AUTH_PATHS = new Set(["/login", "/register", "/welcome", "/forgot"]);
 
 export default function NameGate({ children }: { children: React.ReactNode }) {
   const { user, profile, loading, profileReady } = useAuth();
@@ -15,7 +15,7 @@ export default function NameGate({ children }: { children: React.ReactNode }) {
     if (loading || !profileReady || !user) return;
 
     const needsName = !profile || profile.name_confirmed !== true;
-    if (needsName && pathname !== "/welcome" && pathname !== "/get") {
+    if (needsName && pathname !== "/welcome" && pathname !== "/get" && pathname !== "/reset") {
       router.replace("/welcome");
       return;
     }

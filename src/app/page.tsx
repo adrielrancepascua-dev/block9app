@@ -15,6 +15,8 @@ import MonthCalendar from "@/components/today/MonthCalendar";
 import NextUpCard from "@/components/today/NextUpCard";
 import Timeline from "@/components/today/Timeline";
 import WeekStrip from "@/components/today/WeekStrip";
+import Tour from "@/components/Tour";
+import { markTourDone, needsTour, todayTourSteps } from "@/utils/tour";
 import { CLASS_PHOTO } from "@/utils/brand";
 import { readCachedSchedules, writeCachedSchedules, type Schedule } from "@/utils/schedule-cache";
 import { db, Query } from "@/utils/appwrite";
@@ -26,9 +28,9 @@ import { useVisibleInterval } from "@/utils/use-visible-interval";
 const REFRESH_MS = 60_000;
 const TICK_MS = 30_000;
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, action, tour, children }: { title: string; action?: React.ReactNode; tour?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+    <section data-tour={tour} className="rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-xs font-bold tracking-wide text-[var(--muted)] uppercase">{title}</h2>
         {action}
@@ -77,6 +79,7 @@ export default function Today() {
   const [showMonth, setShowMonth] = useState(false);
   const [announcing, setAnnouncing] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [touring, setTouring] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
@@ -143,6 +146,25 @@ export default function Today() {
   const { byClass, setMine } = useAttendance(attendanceIds, user?.id);
   const announcements = useAnnouncements(user?.id);
 
+  // First-run walkthrough: once the schedule is on screen, for people who finished sign-up. "/?tour=1" replays it.
+  const userId = user?.id;
+  const ready = Boolean(userId && hasData && profile?.name_confirmed === true);
+  useEffect(() => {
+    if (!ready || !userId) return;
+    let cancelled = false;
+    const replay = new URLSearchParams(window.location.search).get("tour") === "1";
+    const timer = window.setTimeout(async () => {
+      if (replay) window.history.replaceState(null, "", "/");
+      if (replay || (await needsTour(userId))) {
+        if (!cancelled) setTouring(true);
+      }
+    }, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ready, userId]);
+
   const onSetStatus = async (status: AttendanceStatus) => {
     if (!rsvpKey) return;
     const ok = await setMine(rsvpKey, status, { name: profile?.name?.trim() || "You", avatarUrl: profile?.avatar_url ?? null });
@@ -205,7 +227,7 @@ export default function Today() {
       </div>
 
       <main className="relative mx-auto w-full max-w-6xl px-4 pt-[max(calc(env(safe-area-inset-top)+1.25rem),var(--install-prompt-bottom,0px))] pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-[max(2rem,var(--install-prompt-inset,0px))] md:pb-12">
-        <header className="flex items-start justify-between gap-3 text-white [text-shadow:0_1px_12px_rgba(7,17,31,0.5)]">
+        <header data-tour="greeting" className="flex items-start justify-between gap-3 text-white [text-shadow:0_1px_12px_rgba(7,17,31,0.5)]">
           <div className="min-w-0">
             <p className="text-sm font-medium text-white/80">
               {now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
@@ -217,7 +239,7 @@ export default function Today() {
             <p className="mt-1 text-sm text-white/85">{summary}</p>
           </div>
           {isAdmin ? (
-            <div className="flex shrink-0 gap-2">
+            <div data-tour="admin-actions" className="flex shrink-0 gap-2">
             {announcements.available ? (
               <button
                 type="button"
@@ -276,7 +298,7 @@ export default function Today() {
                     onEdit={() => openComposer(nextUp)}
                   />
                 ) : (
-                  <article className="animate-rise rounded-[1.75rem] border border-[var(--line)] bg-[var(--surface)] p-6 text-center shadow-[var(--shadow-raised)]">
+                  <article data-tour="next-up" className="animate-rise rounded-[1.75rem] border border-[var(--line)] bg-[var(--surface)] p-6 text-center shadow-[var(--shadow-raised)]">
                     <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)]">
                       <Sparkles className="h-6 w-6" />
                     </span>
@@ -297,7 +319,7 @@ export default function Today() {
                 )}
 
                 {todays.length > 0 && !(todays.length === 1 && todays[0].id === nextUp?.id) ? (
-                  <Section title="Today">
+                  <Section title="Today" tour="day-list">
                     <Timeline
                       items={todays}
                       now={now}
@@ -309,7 +331,7 @@ export default function Today() {
                 ) : null}
 
                 {nextDay.length > 1 ? (
-                  <Section title={relativeDay(new Date(nextDay[0].start_time), now)}>
+                  <Section title={relativeDay(new Date(nextDay[0].start_time), now)} tour="day-list">
                     <Timeline
                       items={nextDay}
                       now={now}
@@ -324,6 +346,7 @@ export default function Today() {
 
             <Section
               title="This week"
+              tour="week"
               action={
                 <button
                   type="button"
@@ -388,6 +411,16 @@ export default function Today() {
             document.body
           )
         : null}
+
+      {mounted && touring ? (
+        <Tour
+          steps={todayTourSteps({ firstName: profile?.name?.trim().split(" ")[0], isAdmin })}
+          onClose={() => {
+            setTouring(false);
+            void markTourDone(user.id);
+          }}
+        />
+      ) : null}
 
       {mounted && announcing ? (
         <AnnouncementComposer

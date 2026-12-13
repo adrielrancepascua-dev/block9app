@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { AuthError, AuthField, AuthScreen, PrimaryButton } from "@/components/auth-ui";
+import { AuthError, AuthField, AuthScreen, PrimaryButton, readableAuthError } from "@/components/auth-ui";
 import AppLoading from "@/components/AppLoading";
 
 export default function WelcomePage() {
@@ -12,6 +12,7 @@ export default function WelcomePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [seeded, setSeeded] = useState(false);
@@ -44,8 +45,12 @@ export default function WelcomePage() {
       setError("Enter the email you want to sign in with.");
       return;
     }
-    if (password.length < 6) {
-      setError("Use at least 6 characters for the password.");
+    if (password.length < 8) {
+      setError("Use at least 8 characters for the password.");
+      return;
+    }
+    if (!code.trim()) {
+      setError("Enter the class code from your class group chat.");
       return;
     }
 
@@ -53,11 +58,19 @@ export default function WelcomePage() {
     setError("");
 
     try {
+      const check = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secretCode: code.trim() }),
+      });
+      if (!check.ok) {
+        const body = await check.json().catch(() => ({}));
+        throw new Error(body.message || "That class code isn't right.");
+      }
       await finishAccount({ name: trimmed, email, password });
       router.replace("/");
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Could not finish your account.";
-      setError(message);
+      setError(err instanceof Error ? readableAuthError(err) : "Could not finish your account.");
       setSaving(false);
     }
   };
@@ -67,7 +80,7 @@ export default function WelcomePage() {
   }
 
   return (
-    <AuthScreen subtitle="You're in with Google. Pick the name classmates see, and a password for next time.">
+    <AuthScreen subtitle="You're in with Google. Pick the name classmates see, a password for next time, and enter the class code.">
       {error ? <AuthError>{error}</AuthError> : null}
       <form onSubmit={save} className="space-y-3.5">
         <AuthField
@@ -103,7 +116,19 @@ export default function WelcomePage() {
             if (error) setError("");
           }}
           autoComplete="new-password"
-          placeholder="At least 6 characters"
+          placeholder="At least 8 characters"
+        />
+        <AuthField
+          label="Class code"
+          value={code}
+          onChange={(event) => {
+            setCode(event.target.value);
+            if (error) setError("");
+          }}
+          autoComplete="off"
+          autoCapitalize="characters"
+          placeholder="From the class group chat"
+          hint="Keeps Block 9 to our section."
         />
         <div className="pt-1">
           <PrimaryButton pending={saving} pendingLabel="Saving">

@@ -7,7 +7,7 @@ import { CalendarClock, MessageCircle, StickyNote } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useUnread } from "@/utils/use-unread";
 
-const HIDDEN_ON = new Set(["/login", "/register", "/welcome", "/get"]);
+const HIDDEN_ON = new Set(["/login", "/register", "/welcome", "/get", "/forgot", "/reset"]);
 
 function Avatar({ url, name, size }: { url?: string | null; name: string; size: number }) {
   return (
@@ -50,11 +50,12 @@ export default function Navbar() {
   const name = profile?.name?.trim() || "";
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-  const items = [
+  const items: { href: string; label: string; icon: React.ReactNode; badge: React.ReactNode; a11y?: string; tour?: string }[] = [
     { href: "/", label: "Today", icon: <CalendarClock className="h-[1.3rem] w-[1.3rem]" strokeWidth={1.9} />, badge: null },
     {
       href: "/freedom-wall",
       label: "Wall",
+      tour: "nav-wall",
       icon: <StickyNote className="h-[1.3rem] w-[1.3rem]" strokeWidth={1.9} />,
       badge: unread.wall > 0 ? <Badge dot /> : null,
       a11y: unread.wall > 0 ? `, ${unread.wall} new` : "",
@@ -62,11 +63,12 @@ export default function Navbar() {
     {
       href: "/chat",
       label: "Chat",
+      tour: "nav-chat",
       icon: <MessageCircle className="h-[1.3rem] w-[1.3rem]" strokeWidth={1.9} />,
       badge: <Badge count={unread.chat} />,
       a11y: unread.chat > 0 ? `, ${unread.chat} unread` : "",
     },
-    { href: "/settings", label: "Me", icon: null, badge: null },
+    { href: "/settings", label: "Me", icon: null, badge: null, tour: "nav-me" },
   ];
 
   return (
@@ -82,6 +84,7 @@ export default function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
+                data-tour={item.tour}
                 aria-current={active ? "page" : undefined}
                 aria-label={`${item.label}${item.a11y ?? ""}`}
                 className="flex min-h-[64px] min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-transform active:scale-[0.94]"
@@ -120,6 +123,7 @@ export default function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  data-tour={item.tour}
                   aria-current={active ? "page" : undefined}
                   aria-label={`${item.label}${item.a11y ?? ""}`}
                   className={`relative flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
@@ -138,6 +142,7 @@ export default function Navbar() {
 
           <Link
             href="/settings"
+            data-tour="nav-me"
             aria-current={isActive("/settings") ? "page" : undefined}
             className={`flex items-center gap-3 rounded-full py-1 pr-1 pl-3 transition-colors ${
               isActive("/settings") ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--quiet)]"

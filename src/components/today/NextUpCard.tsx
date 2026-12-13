@@ -104,6 +104,7 @@ export default function NextUpCard({
 
   return (
     <article
+      data-tour="next-up"
       aria-label={`${eyebrow}: ${item.subject}`}
       className="animate-rise overflow-hidden rounded-[1.75rem] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-raised)]"
     >
@@ -157,7 +158,7 @@ export default function NextUpCard({
         ) : null}
       </div>
 
-      <div className="border-t border-[var(--line)] bg-[var(--card)] px-5 pt-4 pb-5">
+      <div data-tour="rsvp" className="border-t border-[var(--line)] bg-[var(--card)] px-5 pt-4 pb-5">
         <p id={`rsvp-${item.id}`} className="mb-2.5 text-xs font-semibold text-[var(--muted)]">
           {mine ? `Your answer for ${dayWord}` : `Going to class ${dayWord}?`}
           {classesThatDay > 1 ? <span className="font-normal"> · all {classesThatDay} classes</span> : null}

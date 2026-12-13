@@ -73,6 +73,8 @@ function fallbackName(user: User) {
 async function finishOAuthRedirect() {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
+  // Password-reset links carry userId and secret too; those belong to /reset.
+  if (url.pathname === "/reset") return;
   const userId = url.searchParams.get("userId");
   const secret = url.searchParams.get("secret");
   if (!userId || !secret) return;

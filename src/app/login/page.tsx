@@ -85,6 +85,11 @@ export default function LoginPage() {
                 Sign in
               </PrimaryButton>
             </div>
+            <p className="text-center">
+              <Link href="/forgot" className="text-sm font-medium text-white/75 underline decoration-white/30 underline-offset-4 hover:text-white">
+                Forgot password?
+              </Link>
+            </p>
           </form>
         </>
       ) : (

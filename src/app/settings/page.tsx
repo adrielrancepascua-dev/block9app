@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme, type ThemeChoice } from "@/context/ThemeContext";
@@ -9,7 +10,7 @@ import ProfileLayout from "@/components/ProfileLayout";
 import { db, uploadImage } from "@/utils/appwrite";
 import { rememberProfile } from "@/utils/profiles";
 import { toast } from "sonner";
-import { Camera, ImageIcon, Loader2, LogOut, Moon, Sun, SunMoon, Trash2, UserRound } from "lucide-react";
+import { Camera, Compass, ImageIcon, Loader2, LogOut, Moon, Sun, SunMoon, Trash2, UserRound } from "lucide-react";
 import AppLoading from "@/components/AppLoading";
 import InstallCard from "@/components/InstallCard";
 
@@ -322,6 +323,14 @@ export default function SettingsPage() {
         </section>
 
         <InstallCard />
+
+        <Link
+          href="/?tour=1"
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] text-sm font-semibold text-[var(--ink)] transition hover:bg-[var(--quiet)]"
+        >
+          <Compass className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+          Replay the app tour
+        </Link>
 
         <button
           type="button"
