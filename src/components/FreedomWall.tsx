@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/context/SupabaseAuthContext";
 import { supabase } from "@/utils/supabase";
-import { Minus, PenLine, Plus, Trash2, X } from "lucide-react";
+import { useVisibleInterval } from "@/utils/use-visible-interval";
+import { Check, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, X } from "lucide-react";
 
 interface ProfileData {
   name: string;
@@ -39,6 +40,19 @@ interface DragState {
 const NOTE_COLORS = ["#ffe56a", "#ffc1cc", "#ffd7b5", "#d7f5c8", "#c9e4ff", "#e4d4ff"];
 const CLEAR_VOTE_TARGET = 35;
 
+const timeAgo = (iso: string) => {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.round((Date.now() - then) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export default function FreedomWall() {
@@ -59,6 +73,7 @@ export default function FreedomWall() {
   const [voteError, setVoteError] = useState<string | null>(null);
   const [isVoteFeatureAvailable, setIsVoteFeatureAvailable] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -196,22 +211,15 @@ export default function FreedomWall() {
     fetchClearVotes();
   }, [user]);
 
-  useEffect(() => {
-    if (!user) return;
-    const refresh = () => {
+  useVisibleInterval(
+    () => {
       if (dragRef.current) return;
-      fetchPosts(false);
-      fetchClearVotes();
-    };
-    const intervalId = setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
-    return () => {
-      clearInterval(intervalId);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
-    };
-  }, [user]);
+      void fetchPosts(false);
+      void fetchClearVotes();
+    },
+    60000,
+    Boolean(user)
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -372,7 +380,7 @@ export default function FreedomWall() {
 
   const onBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("[data-note-card='true'], [data-zoom-control='true']")) return;
+    if ((event.target as HTMLElement).closest("[data-note-card='true'], [data-zoom-control='true'], [data-board-ui='true']")) return;
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
     if (pointersRef.current.size >= 2) {
@@ -502,7 +510,12 @@ export default function FreedomWall() {
 
   const handleAdminClearAll = async () => {
     if (profile?.role !== "admin") return;
-    if (!confirm("Clear all Freedom Wall notes now? This cannot be undone.")) return;
+    if (!confirmClear) {
+      setConfirmClear(true);
+      window.setTimeout(() => setConfirmClear(false), 3500);
+      return;
+    }
+    setConfirmClear(false);
     setIsClearing(true);
     setVoteError(null);
     try {
@@ -531,64 +544,11 @@ export default function FreedomWall() {
     backgroundSize: "18px 18px, 26px 26px, auto",
   };
 
+  const canErase = (post: Post) => profile?.role === "admin" || post.author_id === user?.id;
+  const zoomPercent = Math.round(zoom * 100);
+
   return (
-    <div
-      className="flex h-full flex-col pb-[calc(4.6rem+env(safe-area-inset-bottom))] md:pb-4"
-      style={corkStyle}
-    >
-      <div className="flex items-center justify-between gap-3 px-4 pt-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-[#3a2412] sm:text-3xl">Freedom Wall</h1>
-          <p className="text-sm text-[#5a3418]">
-            {posts.length} {posts.length === 1 ? "note" : "notes"}. Zoom out to see the whole class.
-          </p>
-        </div>
-        {user ? (
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setComposerOpen(true);
-            }}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-[#142033] px-4 text-sm font-semibold text-white"
-          >
-            <PenLine className="h-4 w-4" />
-            Pin
-          </button>
-        ) : null}
-      </div>
-
-      {isVoteFeatureAvailable ? (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-4">
-          <p className="text-xs font-semibold text-[#5a3418]">
-            Clear votes {clearVoteCount}/{CLEAR_VOTE_TARGET}
-          </p>
-          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[#7a4e2d]/25">
-            <div className="h-full rounded-full bg-[#142033]" style={{ width: `${clearProgress}%` }} />
-          </div>
-          <button
-            type="button"
-            onClick={handleVoteToClear}
-            disabled={isVoting || hasVotedToClear || !user}
-            className="min-h-8 rounded-full border border-[#5a3418]/30 bg-white/40 px-3 text-xs font-semibold text-[#3a2412] disabled:opacity-60"
-          >
-            {hasVotedToClear ? "Vote counted" : isVoting ? "Sending" : "Vote to clear"}
-          </button>
-          {profile?.role === "admin" ? (
-            <button
-              type="button"
-              onClick={handleAdminClearAll}
-              disabled={isClearing || posts.length === 0}
-              className="min-h-8 rounded-full bg-[#9f2d3a] px-3 text-xs font-semibold text-white disabled:opacity-60"
-            >
-              {isClearing ? "Clearing" : "Clear wall"}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {voteError ? <p className="px-4 pt-2 text-sm text-[var(--danger)]">{voteError}</p> : null}
-      {error ? <p className="px-4 pt-2 text-sm text-[var(--danger)]">{error}</p> : null}
-
+    <div className="relative flex h-full flex-col pb-[calc(4.6rem+env(safe-area-inset-bottom))] md:pb-4" style={corkStyle}>
       <div
         ref={viewportRef}
         className="relative min-h-0 flex-1 touch-none overflow-hidden bg-[#6a3d22]"
@@ -618,18 +578,21 @@ export default function FreedomWall() {
               onPointerMove={onNotePointerMove}
               onPointerUp={(event) => onNotePointerUp(event, post)}
               onPointerCancel={(event) => onNotePointerUp(event, post)}
-              className={`absolute flex w-[clamp(7.25rem,30vw,10rem)] touch-none select-none flex-col rounded-[2px] p-3 text-left shadow-[0_10px_16px_rgba(70,36,12,0.22)] ${
-                dragging ? "z-30 scale-[1.03] cursor-grabbing" : "z-10 cursor-grab"
-              }`}
+              aria-label={`Note from ${post.is_anonymous ? "Anonymous" : post.author_name}: ${post.content}`}
+              className={`absolute flex w-[clamp(7.25rem,30vw,10rem)] touch-none select-none flex-col rounded-[3px] p-3 text-left transition-[box-shadow,transform] duration-150 ${
+                dragging
+                  ? "z-30 cursor-grabbing shadow-[0_22px_32px_rgba(70,36,12,0.35)]"
+                  : "z-10 cursor-grab shadow-[0_1px_1px_rgba(70,36,12,0.15),0_10px_16px_rgba(70,36,12,0.22)]"
+              } ${post.id.startsWith("temp-") ? "opacity-80" : ""}`}
               style={{
                 top: `${post.y_pos}%`,
                 left: `${post.x_pos}%`,
                 backgroundColor: getPostColor(post),
-                transform: `translate(-50%, -50%) rotate(${dragging ? 0 : rotate}deg)`,
+                transform: `translate(-50%, -50%) rotate(${dragging ? 0 : rotate}deg) scale(${dragging ? 1.05 : 1})`,
                 minHeight: "7.25rem",
               }}
             >
-              <span className="absolute left-1/2 top-1.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full border border-red-700 bg-red-500 shadow-sm" />
+              <span className="absolute left-1/2 top-1.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_3px_rgba(0,0,0,0.35)]" aria-hidden="true" />
               <span className="mt-3 line-clamp-6 font-[family-name:var(--font-note)] text-[1.2rem] leading-tight text-[#142033]">
                 {post.content}
               </span>
@@ -641,95 +604,212 @@ export default function FreedomWall() {
         })}
         </div>
 
+        {/* Floating toolbar */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 bg-gradient-to-b from-[#3a2412]/45 to-transparent px-3 pt-3 pb-8 sm:px-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 text-white [text-shadow:0_1px_10px_rgba(40,20,6,0.55)]">
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Freedom Wall</h1>
+              <p className="text-sm text-white/85">
+                {isLoading ? "Loading notes" : `${posts.length} ${posts.length === 1 ? "note" : "notes"}`}
+                <span className="hidden sm:inline"> · Drag to move, pinch or scroll to zoom</span>
+              </p>
+            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setComposerOpen(true);
+                }}
+                data-board-ui="true"
+                className="pointer-events-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#142033] pr-4 pl-3.5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(40,20,6,0.35)] transition hover:bg-[#1f2f48] active:scale-[0.97]"
+              >
+                <PenLine className="h-4 w-4" aria-hidden="true" />
+                Pin a note
+              </button>
+            ) : null}
+          </div>
+
+          {isVoteFeatureAvailable ? (
+            <div data-board-ui="true" className="pointer-events-auto flex max-w-full items-center gap-2 self-start rounded-full bg-[#fff8ee]/90 py-1 pr-1 pl-3 text-xs font-semibold text-[#3a2412] shadow-[0_6px_18px_rgba(40,20,6,0.22)] backdrop-blur-md">
+              <span className="whitespace-nowrap tabular-nums">
+                Clear votes {clearVoteCount}/{CLEAR_VOTE_TARGET}
+              </span>
+              <span className="h-1.5 w-14 overflow-hidden rounded-full bg-[#7a4e2d]/20 sm:w-20" aria-hidden="true">
+                <span className="block h-full rounded-full bg-[#c0582d] transition-[width] duration-500" style={{ width: `${clearProgress}%` }} />
+              </span>
+              <button
+                type="button"
+                onClick={handleVoteToClear}
+                disabled={isVoting || hasVotedToClear || !user}
+                className={`inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-full px-3 transition ${
+                  hasVotedToClear ? "bg-transparent text-[#5a3418]" : "bg-[#3a2412] text-white hover:bg-[#4d3119]"
+                } disabled:cursor-default`}
+              >
+                {hasVotedToClear ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                {hasVotedToClear ? "Voted" : isVoting ? "Sending" : "Vote"}
+              </button>
+              {profile?.role === "admin" ? (
+                <button
+                  type="button"
+                  onClick={handleAdminClearAll}
+                  disabled={isClearing || posts.length === 0}
+                  className={`min-h-8 whitespace-nowrap rounded-full px-3 text-white transition disabled:opacity-50 ${
+                    confirmClear ? "bg-[#c0222f]" : "bg-[#9f2d3a]"
+                  }`}
+                >
+                  {isClearing ? "Clearing" : confirmClear ? "Tap to confirm" : "Clear"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {voteError || error ? (
+            <p role="alert" data-board-ui="true" className="pointer-events-auto self-start rounded-full bg-[#9f2d3a] px-3 py-1.5 text-xs font-semibold text-white shadow-md">
+              {error || voteError}
+            </p>
+          ) : null}
+        </div>
+
         {isLoading ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-[#5a3418]" />
+            <Loader2 className="h-8 w-8 animate-spin text-[#fff8ee]/80" aria-label="Loading notes" />
           </div>
         ) : null}
 
         {!isLoading && posts.length === 0 ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-            <div className="max-w-xs rounded-2xl bg-white/90 px-6 py-6 text-center text-[#5a3418]">
-              <p className="text-lg font-semibold">The wall is open</p>
-              <p className="mt-1 text-sm leading-relaxed">Pin the first note. Your name stays on it unless you choose anonymous.</p>
+            <div className="relative max-w-[16rem] -rotate-2 rounded-[3px] bg-[#ffe56a] px-6 pt-8 pb-6 text-center text-[#3a2412] shadow-[0_14px_24px_rgba(70,36,12,0.3)]">
+              <span className="absolute left-1/2 top-2 h-3 w-3 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)]" aria-hidden="true" />
+              <p className="font-[family-name:var(--font-note)] text-[1.7rem] leading-none">The wall is open</p>
+              <p className="mt-2 text-sm leading-relaxed">Pin the first note. Your name shows unless you go anonymous.</p>
             </div>
           </div>
         ) : null}
 
-        <div data-zoom-control="true" className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-full bg-[#3a2412]/80 p-1 text-white">
+        <div
+          data-zoom-control="true"
+          className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 rounded-full bg-[#2a190c]/80 p-1 text-white shadow-[0_8px_20px_rgba(40,20,6,0.35)] backdrop-blur-md"
+        >
           <button
             type="button"
             onClick={() => applyView(zoomRef.current / 1.45, panRef.current)}
-            className="flex h-7 w-7 items-center justify-center rounded-full"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/15"
             aria-label="Zoom out"
           >
-            <Minus className="h-3.5 w-3.5" />
+            <Minus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => applyView(MIN_ZOOM, { x: 0, y: 0 })}
+            className="flex h-9 min-w-12 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold tabular-nums transition hover:bg-white/15"
+            aria-label="Zoom out to see the whole wall"
+            title="See the whole wall"
+          >
+            {zoom <= MIN_ZOOM + 0.01 ? <Maximize2 className="h-3.5 w-3.5" /> : `${zoomPercent}%`}
           </button>
           <button
             type="button"
             onClick={() => applyView(zoomRef.current * 1.45, panRef.current)}
-            className="flex h-7 w-7 items-center justify-center rounded-full"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/15"
             aria-label="Zoom in"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
           </button>
         </div>
       </div>
 
       {isMounted && composerOpen
         ? createPortal(
-            <div className="fixed inset-0 z-[120] flex items-end justify-center bg-[#142033]/50 sm:items-center sm:p-6">
+            <div className="fixed inset-0 z-[120] flex items-end justify-center bg-[#07111f]/55 backdrop-blur-[2px] sm:items-center sm:p-6">
               <button type="button" className="absolute inset-0" aria-label="Close the note composer" onClick={() => setComposerOpen(false)} />
               <form
                 onSubmit={handleSubmit}
-                className="relative z-10 max-h-[min(92dvh,720px)] w-full max-w-lg overflow-y-auto rounded-t-[1.5rem] border border-[var(--line)] bg-[var(--card)] p-5 text-[var(--ink)] shadow-2xl sm:rounded-[1.5rem] sm:p-6"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="pin-title"
+                className="relative z-10 max-h-[min(92dvh,720px)] w-full max-w-md overflow-y-auto rounded-t-[1.75rem] border border-[var(--line)] bg-[var(--surface)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[var(--ink)] shadow-2xl sm:rounded-[1.75rem] sm:p-6"
               >
-                <div className="mb-4 flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">Pin a note</h2>
-                    <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">Your name shows unless you mark it anonymous.</p>
-                  </div>
-                  <button type="button" onClick={() => setComposerOpen(false)} className="rounded-full p-2 text-[var(--muted)]" aria-label="Close">
+                <div className="mb-4 flex items-center justify-between gap-4">
+                  <h2 id="pin-title" className="text-xl font-semibold tracking-tight">
+                    Pin a note
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setComposerOpen(false)}
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--quiet)]"
+                    aria-label="Close"
+                  >
                     <X className="h-5 w-5" />
                   </button>
                 </div>
-                <label htmlFor="content" className="mb-2 block text-sm font-semibold">
-                  Your note
-                </label>
-                <textarea
-                  id="content"
-                  rows={5}
-                  placeholder="Write it the way you would say it"
-                  className="w-full resize-none rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-base outline-none placeholder:text-[color-mix(in_srgb,var(--muted)_45%,transparent)] focus:border-[var(--accent)]"
-                  value={content}
-                  onChange={(event) => setContent(event.target.value)}
-                  disabled={isSubmitting}
-                  maxLength={2000}
-                />
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {NOTE_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={`Note color ${color}`}
-                      onClick={() => setNoteColor(color)}
-                      className={`h-10 w-10 rounded-full border-2 ${noteColor === color ? "border-[#142033]" : "border-white"}`}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
+
+                <div
+                  className="relative mx-auto rounded-[3px] px-5 pt-7 pb-3 shadow-[0_1px_1px_rgba(70,36,12,0.15),0_12px_24px_rgba(70,36,12,0.18)] transition-colors"
+                  style={{ backgroundColor: noteColor }}
+                >
+                  <span className="absolute left-1/2 top-2.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_3px_rgba(0,0,0,0.35)]" aria-hidden="true" />
+                  <label htmlFor="content" className="sr-only">
+                    Your note
+                  </label>
+                  <textarea
+                    id="content"
+                    rows={5}
+                    autoFocus
+                    placeholder="Write it the way you'd say it…"
+                    className="w-full resize-none bg-transparent font-[family-name:var(--font-note)] text-[1.6rem] leading-tight text-[#142033] outline-none placeholder:text-[#142033]/40"
+                    value={content}
+                    onChange={(event) => setContent(event.target.value)}
+                    disabled={isSubmitting}
+                    maxLength={2000}
+                  />
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#142033]/60">
+                    <span>{isAnonymous ? "Anonymous" : profile?.name?.trim() || "You"}</span>
+                    {content.length > 1600 ? <span className="tabular-nums">{2000 - content.length}</span> : null}
+                  </div>
                 </div>
-                <label className="mt-4 flex items-center gap-2 text-sm font-medium">
-                  <input type="checkbox" className="h-4 w-4" checked={isAnonymous} onChange={(event) => setIsAnonymous(event.target.checked)} />
-                  Anonymous
-                </label>
-                <div className="mt-5 flex gap-2">
-                  <button type="button" onClick={() => setComposerOpen(false)} className="min-h-11 flex-1 rounded-xl border border-[var(--line)] text-sm font-semibold">
-                    Cancel
-                  </button>
-                  <button type="submit" disabled={isSubmitting} className="min-h-11 flex-1 rounded-xl bg-[var(--accent)] text-sm font-semibold text-white disabled:opacity-60">
-                    {isSubmitting ? "Pinning" : "Pin note"}
-                  </button>
+
+                <div className="mt-5 flex items-center justify-between gap-3">
+                  <div className="flex gap-2" role="radiogroup" aria-label="Note color">
+                    {NOTE_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        role="radio"
+                        aria-checked={noteColor === color}
+                        aria-label={`Note color ${color}`}
+                        onClick={() => setNoteColor(color)}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full shadow-sm ring-offset-2 ring-offset-[var(--surface)] transition ${
+                          noteColor === color ? "ring-2 ring-[var(--ink)]" : "ring-1 ring-black/10 hover:scale-110"
+                        }`}
+                        style={{ backgroundColor: color }}
+                      >
+                        {noteColor === color ? <Check className="h-4 w-4 text-[#142033]" strokeWidth={3} aria-hidden="true" /> : null}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[var(--quiet)] px-4 py-3">
+                  <span>
+                    <span className="block text-sm font-semibold">Post anonymously</span>
+                    <span className="block text-xs text-[var(--muted)]">Your name won&apos;t show on the note.</span>
+                  </span>
+                  <input type="checkbox" className="peer sr-only" checked={isAnonymous} onChange={(event) => setIsAnonymous(event.target.checked)} />
+                  <span
+                    aria-hidden="true"
+                    className="relative h-7 w-12 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--muted)_35%,transparent)] transition-colors after:absolute after:top-1 after:left-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-[var(--accent)] peer-checked:after:translate-x-5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent-text)]"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting || !content.trim()}
+                  className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-50"
+                >
+                  {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {isSubmitting ? "Pinning" : "Pin it"}
+                </button>
               </form>
             </div>,
             document.body
@@ -738,31 +818,38 @@ export default function FreedomWall() {
 
       {isMounted && selectedPost
         ? createPortal(
-            <div className="fixed inset-0 z-[110] flex items-end justify-center bg-[#142033]/55 sm:items-center sm:p-6">
+            <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[#07111f]/60 p-5 backdrop-blur-[2px]">
               <button type="button" className="absolute inset-0" aria-label="Close note" onClick={() => setSelectedPost(null)} />
               <div
-                className="relative z-10 max-h-[min(88dvh,720px)] w-full max-w-md overflow-y-auto rounded-t-[1.5rem] p-5 shadow-2xl sm:rounded-[1.25rem] sm:p-7"
+                role="dialog"
+                aria-modal="true"
+                className="relative z-10 max-h-[min(84dvh,680px)] w-full max-w-sm overflow-y-auto rounded-[4px] px-6 pt-10 pb-6 shadow-[0_30px_60px_rgba(0,0,0,0.4)]"
                 style={{ backgroundColor: getPostColor(selectedPost) }}
               >
-                <div className="mb-4 flex justify-end">
-                  <button type="button" onClick={() => setSelectedPost(null)} className="rounded-full bg-black/10 p-2" aria-label="Close">
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-                <p className="whitespace-pre-wrap font-[family-name:var(--font-note)] text-[2rem] leading-tight text-[#142033]">
+                <span className="absolute left-1/2 top-3 h-4 w-4 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_4px_rgba(0,0,0,0.35)]" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setSelectedPost(null)}
+                  className="absolute top-2 right-2 flex h-10 w-10 items-center justify-center rounded-full text-[#142033]/70 transition hover:bg-black/10"
+                  aria-label="Close"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+                <p className="whitespace-pre-wrap break-words font-[family-name:var(--font-note)] text-[2rem] leading-tight text-[#142033]">
                   {selectedPost.content}
                 </p>
                 <p className="mt-6 text-sm font-semibold text-[#142033]/70">
                   {selectedPost.is_anonymous ? "Anonymous" : selectedPost.author_name}
+                  <span className="font-normal"> · {timeAgo(selectedPost.created_at)}</span>
                 </p>
-                {profile?.role === "admin" || selectedPost.author_id === user?.id ? (
+                {canErase(selectedPost) ? (
                   <button
                     type="button"
                     onClick={() => handleDelete(selectedPost.id)}
-                    className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#9f2d3a] text-sm font-semibold text-white"
+                    className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#142033]/10 px-4 text-sm font-semibold text-[#7a1f2a] transition hover:bg-[#142033]/15"
                   >
                     <Trash2 className="h-4 w-4" />
-                    Erase
+                    Erase note
                   </button>
                 ) : null}
               </div>

@@ -17,11 +17,7 @@ export default function FreedomWallPage() {
     }
   }, [user, loading, router]);
 
-  if (loading) return <AppLoading />;
-
-  if (!user) {
-    return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">Redirecting to login...</div>;
-  }
+  if (loading || !user) return <AppLoading />;
 
   return (
     <div className="fixed inset-0 z-10 pt-[var(--install-prompt-bottom,0px)] md:pt-[max(4rem,var(--install-prompt-bottom,0px))]">

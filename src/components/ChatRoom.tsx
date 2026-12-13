@@ -3,18 +3,22 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/SupabaseAuthContext";
 import { supabase } from "@/utils/supabase";
+import { useVisibleInterval } from "@/utils/use-visible-interval";
+import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import {
+  ArrowDown,
+  Check,
+  Copy,
   ImageIcon,
+  Loader2,
   MessageCircleMore,
   Pencil,
   RefreshCw,
   Reply,
-  Save,
   SendHorizonal,
   SlidersHorizontal,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -68,8 +72,15 @@ const dedupeById = (messages: ChatMessage[]) => {
 const formatMessageTime = (iso: string) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 };
+
+const GROUP_GAP_MS = 5 * 60_000;
+
+/** Consecutive messages from one person, a few minutes apart, render as one group. */
+const sameGroup = (a: ChatMessage, b: ChatMessage) =>
+  a.authorId === b.authorId &&
+  Math.abs(new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) < GROUP_GAP_MS;
 
 const formatDayLabel = (iso: string) => {
   const d = new Date(iso);
@@ -198,6 +209,14 @@ export default function ChatRoom() {
   useEffect(() => {
     isAtBottomRef.current = isAtBottom;
   }, [isAtBottom]);
+
+  // Grow the composer with its text, up to its max height.
+  useEffect(() => {
+    const el = draftRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
 
   const clearLongPressTimer = () => {
     if (!longPressTimerRef.current) return;
@@ -424,21 +443,16 @@ export default function ChatRoom() {
 
     void fetchMessages(true);
 
-    const refresh = () => {
+  }, [user?.id, myDisplayName]);
+
+  useVisibleInterval(
+    () => {
       void fetchMessages(false);
       void fetchRoomMeta();
-    };
-
-    const intervalId = window.setInterval(refresh, 45000);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
-    };
-  }, [user?.id, myDisplayName]);
+    },
+    45000,
+    Boolean(user)
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -903,28 +917,32 @@ export default function ChatRoom() {
     }
   };
 
+  const inputClass =
+    "mt-1.5 w-full rounded-xl border border-[var(--line)] bg-[var(--quiet)] px-3.5 py-2.5 text-base text-[var(--ink)] outline-none placeholder:text-[color-mix(in_srgb,var(--muted)_55%,transparent)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 disabled:opacity-60 sm:text-sm";
+  const closeRoomSettings = () => {
+    setIsRoomSettingsOpen(false);
+    clearRoomAvatarSelection();
+  };
+
   return (
-    <div className="grid h-full min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
-      <section className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/90 shadow-xl backdrop-blur-md dark:border-white/15 dark:bg-slate-900/78 sm:rounded-2xl">
-        <header className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-white/10 sm:px-5">
+    <div className="flex h-full min-h-0 justify-center">
+      <section className="relative flex h-full min-h-0 w-full max-w-3xl flex-col overflow-hidden rounded-t-[1.75rem] border border-b-0 border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] shadow-[0_-16px_40px_rgba(7,17,31,0.2)] backdrop-blur-xl md:rounded-[1.6rem] md:border-b">
+        <header className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-slate-100 text-sm font-bold text-slate-700 dark:border-white/20 dark:bg-white/10 dark:text-slate-200">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent)] text-sm font-semibold text-white">
               {roomAvatarForDisplay ? (
-                <img src={roomAvatarForDisplay} alt="Chat avatar" className="h-full w-full object-cover" />
+                <img src={roomAvatarForDisplay} alt="" className="h-full w-full object-cover" />
               ) : (
                 getInitials(roomMeta.name)
               )}
             </div>
-
             <div className="min-w-0">
-              <h2 className="truncate text-base font-bold text-slate-900 dark:text-white sm:text-lg">
-                {roomMeta.name}
-              </h2>
-              <p className="truncate text-xs text-slate-500 dark:text-slate-300">{roomSubtitleText}</p>
+              <h1 className="truncate text-base font-semibold tracking-tight text-[var(--ink)]">{roomMeta.name}</h1>
+              <p className="truncate text-xs text-[var(--muted)]">{roomSubtitleText}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center">
             <button
               type="button"
               onClick={() => {
@@ -932,207 +950,201 @@ export default function ChatRoom() {
                 void fetchRoomMeta();
               }}
               disabled={isLoading || isRefreshing || !isChatAvailable}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              aria-label="Refresh messages"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--quiet)] hover:text-[var(--ink)] disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">Refresh</span>
+              <RefreshCw className={`h-[1.1rem] w-[1.1rem] ${isRefreshing ? "animate-spin" : ""}`} />
             </button>
-
             <button
               type="button"
               onClick={openRoomSettings}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              aria-label="Chat settings"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--quiet)] hover:text-[var(--ink)]"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Settings</span>
+              <SlidersHorizontal className="h-[1.1rem] w-[1.1rem]" />
             </button>
           </div>
         </header>
 
         {!isChatAvailable ? (
-          <div className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <div className="m-4 rounded-2xl border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900">
             Chat is temporarily unavailable. Please try again later.
           </div>
         ) : (
           <>
-            <div
-              ref={listRef}
-              onScroll={handleListScroll}
-              className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4"
-            >
-              {isLoading ? (
-                <div className="flex h-full items-center justify-center">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600 dark:border-white/20 dark:border-t-blue-400" />
-                </div>
-              ) : messages.length === 0 ? (
-                <div className="flex h-full items-center justify-center">
-                  <div className="rounded-xl border border-slate-200 bg-white/70 px-5 py-4 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-slate-900/60 dark:text-slate-300">
-                    <p className="font-semibold">No messages yet</p>
-                    <p className="mt-1">Start the conversation.</p>
+            <div className="relative min-h-0 flex-1">
+              <div
+                ref={listRef}
+                onScroll={handleListScroll}
+                className="h-full overflow-y-auto overscroll-contain px-3 py-3 sm:px-5"
+              >
+                {isLoading ? (
+                  <div className="flex h-full items-center justify-center">
+                    <Loader2 className="h-7 w-7 animate-spin text-[var(--muted)]" aria-label="Loading messages" />
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {messages.map((message, index) => {
-                    const previous = messages[index - 1];
-                    const showDayDivider =
-                      !previous ||
-                      new Date(previous.createdAt).toDateString() !==
-                        new Date(message.createdAt).toDateString();
+                ) : messages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)]">
+                      <MessageCircleMore className="h-7 w-7" />
+                    </span>
+                    <div>
+                      <p className="font-semibold text-[var(--ink)]">No messages yet</p>
+                      <p className="mt-0.5 text-sm text-[var(--muted)]">Say hi to the class.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col">
+                    {messages.map((message, index) => {
+                      const previous = messages[index - 1];
+                      const next = messages[index + 1];
+                      const showDayDivider =
+                        !previous || new Date(previous.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+                      const startsGroup = showDayDivider || !sameGroup(previous, message);
+                      const endsGroup =
+                        !next ||
+                        new Date(next.createdAt).toDateString() !== new Date(message.createdAt).toDateString() ||
+                        !sameGroup(message, next);
 
-                    const isMine = message.authorId === user?.id;
-                    const canDelete = isMine || profile?.role === "admin";
-                    const canEdit = isMine;
-                    const repliedMessage = message.replyToId ? messageMap.get(message.replyToId) : null;
+                      const isMine = message.authorId === user?.id;
+                      const repliedMessage = message.replyToId ? messageMap.get(message.replyToId) : null;
 
-                    return (
-                      <React.Fragment key={message.id}>
-                        {showDayDivider && (
-                          <div className="my-2 flex justify-center">
-                            <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-white/15 dark:bg-white/10 dark:text-slate-200">
+                      const corner = isMine
+                        ? `${startsGroup ? "" : "rounded-tr-md"} ${endsGroup ? "" : "rounded-br-md"}`
+                        : `${startsGroup ? "" : "rounded-tl-md"} ${endsGroup ? "" : "rounded-bl-md"}`;
+
+                      return (
+                        <React.Fragment key={message.id}>
+                          {showDayDivider && (
+                            <div className="my-3 flex items-center gap-3 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
+                              <span className="h-px flex-1 bg-[var(--line)]" />
                               {formatDayLabel(message.createdAt)}
-                            </span>
-                          </div>
-                        )}
-
-                        <div className={`flex items-end gap-2 ${isMine ? "justify-end" : "justify-start"}`}>
-                          {!isMine && (
-                            <div className="mb-1 flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-slate-100 text-[9px] font-bold text-slate-700 dark:border-white/15 dark:bg-white/10 dark:text-slate-200">
-                              {message.authorAvatarUrl ? (
-                                <img
-                                  src={message.authorAvatarUrl}
-                                  alt={message.authorName}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                message.authorName ? getInitials(message.authorName) : "S"
-                              )}
+                              <span className="h-px flex-1 bg-[var(--line)]" />
                             </div>
                           )}
 
-                          <motion.div
-                            drag="x"
-                            dragDirectionLock
-                            dragConstraints={{ left: 0, right: 110 }}
-                            dragElastic={0.18}
-                            dragMomentum={false}
-                            dragSnapToOrigin
-                            onDragStart={cancelLongPress}
-                            onDragEnd={(event, info) => handleSwipeToReply(message, event, info)}
-                            className={`max-w-[90%] sm:max-w-[74%] ${isMine ? "order-1" : ""}`}
-                          >
+                          <div className={`flex items-end gap-2 ${isMine ? "justify-end" : "justify-start"} ${startsGroup ? "mt-2" : "mt-0.5"}`}>
                             {!isMine && (
-                              <p className="mb-1 ml-1 text-[11px] font-semibold text-slate-500 dark:text-slate-300">
-                                {message.authorName}
-                              </p>
+                              <div className="w-7 shrink-0">
+                                {endsGroup ? (
+                                  <div className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-[var(--quiet)] text-[10px] font-semibold text-[var(--muted)] ring-1 ring-[var(--line)]">
+                                    {message.authorAvatarUrl ? (
+                                      <img src={message.authorAvatarUrl} alt="" className="h-full w-full object-cover" />
+                                    ) : (
+                                      getInitials(message.authorName)
+                                    )}
+                                  </div>
+                                ) : null}
+                              </div>
                             )}
 
-                            <div
-                              onContextMenu={(event) => {
-                                if (!canDelete && !canEdit) return;
-                                event.preventDefault();
-                                openActionMenu(message);
-                              }}
-                              onPointerDown={() => startLongPress(message, canDelete || canEdit)}
-                              onPointerUp={cancelLongPress}
-                              onPointerCancel={cancelLongPress}
-                              onPointerLeave={cancelLongPress}
-                              className={`rounded-2xl px-3 py-2 shadow-sm ${
-                                isMine
-                                  ? "bg-blue-600 text-white"
-                                  : "border border-slate-200 bg-white text-slate-800 dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
-                              } ${deletingId === message.id ? "opacity-60" : ""}`}
+                            <motion.div
+                              drag="x"
+                              dragDirectionLock
+                              dragConstraints={{ left: 0, right: 110 }}
+                              dragElastic={0.18}
+                              dragMomentum={false}
+                              dragSnapToOrigin
+                              onDragStart={cancelLongPress}
+                              onDragEnd={(event, info) => handleSwipeToReply(message, event, info)}
+                              className={`flex max-w-[82%] flex-col sm:max-w-[70%] ${isMine ? "items-end" : "items-start"}`}
                             >
-                              {repliedMessage && (
-                                <div
-                                  className={`mb-1 rounded-lg border px-2 py-1 text-[11px] ${
-                                    isMine
-                                      ? "border-blue-300/60 bg-blue-500/55 text-blue-50"
-                                      : "border-slate-300/80 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
-                                  }`}
-                                >
-                                  <p className="font-semibold">
-                                    {repliedMessage.authorId === user?.id ? "You" : repliedMessage.authorName}
-                                  </p>
-                                  <p className="truncate">{shortPreview(repliedMessage.content)}</p>
-                                </div>
+                              {!isMine && startsGroup && (
+                                <p className="mb-0.5 ml-3 text-[11px] font-semibold text-[var(--muted)]">{message.authorName}</p>
                               )}
 
-                              <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>
-
                               <div
-                                className={`mt-1 flex items-center gap-2 text-[11px] ${
+                                onContextMenu={(event) => {
+                                  event.preventDefault();
+                                  openActionMenu(message);
+                                }}
+                                onPointerDown={() => startLongPress(message, true)}
+                                onPointerUp={cancelLongPress}
+                                onPointerCancel={cancelLongPress}
+                                onPointerLeave={cancelLongPress}
+                                title={formatMessageTime(message.createdAt)}
+                                className={`select-none rounded-[1.25rem] px-3.5 py-2 sm:select-text ${corner} ${
                                   isMine
-                                    ? "justify-end text-blue-100"
-                                    : "justify-start text-slate-500 dark:text-slate-400"
-                                }`}
+                                    ? "bg-[var(--accent)] text-white"
+                                    : "bg-[var(--quiet)] text-[var(--ink)] ring-1 ring-[var(--line)]"
+                                } ${deletingId === message.id || message.optimistic ? "opacity-60" : ""}`}
                               >
-                                <span>{formatMessageTime(message.createdAt)}</span>
-                                {message.editedAt && <span>Edited</span>}
+                                {repliedMessage && (
+                                  <div
+                                    className={`mb-1.5 border-l-2 pl-2 text-xs ${
+                                      isMine ? "border-white/60 text-white/80" : "border-[var(--accent-text)] text-[var(--muted)]"
+                                    }`}
+                                  >
+                                    <p className="font-semibold">
+                                      {repliedMessage.authorId === user?.id ? "You" : repliedMessage.authorName}
+                                    </p>
+                                    <p className="line-clamp-2">{shortPreview(repliedMessage.content)}</p>
+                                  </div>
+                                )}
+                                <p className="whitespace-pre-wrap break-words text-[0.9375rem] leading-snug">{message.content}</p>
                               </div>
-                            </div>
-                          </motion.div>
-                        </div>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
+
+                              {endsGroup ? (
+                                <p className={`mt-1 px-2 text-[10px] text-[var(--muted)] tabular-nums ${isMine ? "text-right" : ""}`}>
+                                  {message.optimistic ? "Sending…" : formatMessageTime(message.createdAt)}
+                                  {message.editedAt ? " · Edited" : ""}
+                                </p>
+                              ) : message.editedAt ? (
+                                <p className="mt-0.5 px-2 text-[10px] text-[var(--muted)]">Edited</p>
+                              ) : null}
+                            </motion.div>
+                          </div>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {!isAtBottom && messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    scrollToBottom("smooth");
+                    setIsAtBottom(true);
+                  }}
+                  aria-label="Jump to latest message"
+                  className="absolute right-4 bottom-3 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] shadow-[0_8px_20px_rgba(7,17,31,0.18)] transition hover:bg-[var(--quiet)] active:scale-95"
+                >
+                  <ArrowDown className="h-4 w-4" />
+                </button>
               )}
             </div>
 
-            {!isAtBottom && messages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  scrollToBottom("smooth");
-                  setIsAtBottom(true);
-                }}
-                className="absolute bottom-[9.5rem] right-4 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 sm:bottom-[8.7rem]"
-              >
-                Jump to latest
-              </button>
-            )}
-
-            <div className="border-t border-slate-200/80 bg-white/65 px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md dark:border-white/10 dark:bg-slate-900/75 sm:px-4">
+            <div className="border-t border-[var(--line)] px-3 pt-2.5 pb-3 sm:px-4">
               {error && (
-                <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                <p role="alert" className="mb-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                   {error}
                 </p>
               )}
 
-              {editingMessage && (
-                <div className="mb-2 flex items-start justify-between rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-2 text-xs text-indigo-900">
-                  <div>
-                    <p className="font-semibold">Editing message</p>
-                    <p className="mt-0.5">{shortPreview(editingMessage.content)}</p>
+              {(editingMessage || replyToMessage) && (
+                <div className="mb-2 flex items-center gap-2 rounded-xl bg-[var(--quiet)] py-2 pr-1 pl-3 text-xs">
+                  <span className="h-8 w-0.5 shrink-0 rounded-full bg-[var(--accent-text)]" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--accent-text)]">
+                      {editingMessage
+                        ? "Editing message"
+                        : `Replying to ${replyToMessage!.authorId === user?.id ? "yourself" : replyToMessage!.authorName}`}
+                    </p>
+                    <p className="truncate text-[var(--muted)]">{shortPreview((editingMessage || replyToMessage)!.content)}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      setEditingMessageId(null);
-                      setDraft("");
+                      if (editingMessage) {
+                        setEditingMessageId(null);
+                        setDraft("");
+                      } else {
+                        setReplyToMessageId(null);
+                      }
                     }}
-                    className="rounded-md p-1 text-indigo-700 hover:bg-indigo-100"
-                    aria-label="Cancel edit"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-
-              {!editingMessage && replyToMessage && (
-                <div className="mb-2 flex items-start justify-between rounded-md border border-slate-300 bg-slate-100 px-2.5 py-2 text-xs text-slate-700 dark:border-white/20 dark:bg-white/10 dark:text-slate-200">
-                  <div>
-                    <p className="font-semibold">
-                      Replying to {replyToMessage.authorId === user?.id ? "yourself" : replyToMessage.authorName}
-                    </p>
-                    <p className="mt-0.5">{shortPreview(replyToMessage.content)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setReplyToMessageId(null)}
-                    className="rounded-md p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-white/10"
-                    aria-label="Cancel reply"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface)]"
+                    aria-label={editingMessage ? "Cancel edit" : "Cancel reply"}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1140,164 +1152,128 @@ export default function ChatRoom() {
               )}
 
               <div className="flex items-end gap-2">
-                <textarea
-                  ref={draftRef}
-                  rows={2}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={handleDraftKeyDown}
-                  placeholder={editingMessage ? "Edit your message..." : "Send a message to everyone..."}
-                  maxLength={MAX_MESSAGE_LENGTH}
-                  disabled={isSending}
-                  className="min-h-[2.75rem] flex-1 resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-70 dark:border-white/20 dark:bg-slate-900 dark:text-slate-100"
-                />
+                <div className="flex min-w-0 flex-1 items-end rounded-[1.4rem] border border-[var(--line)] bg-[var(--quiet)] px-4 transition focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/20">
+                  <label htmlFor="chat-draft" className="sr-only">
+                    Message
+                  </label>
+                  <textarea
+                    id="chat-draft"
+                    ref={draftRef}
+                    rows={1}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={handleDraftKeyDown}
+                    placeholder={editingMessage ? "Edit your message" : "Message the class"}
+                    maxLength={MAX_MESSAGE_LENGTH}
+                    disabled={isSending}
+                    enterKeyHint="send"
+                    className="max-h-36 min-h-11 w-full resize-none bg-transparent py-2.5 text-base leading-6 text-[var(--ink)] outline-none placeholder:text-[color-mix(in_srgb,var(--muted)_70%,transparent)] disabled:opacity-70 sm:text-[0.9375rem]"
+                  />
+                  {draft.length > MAX_MESSAGE_LENGTH - 100 ? (
+                    <span className="mb-3 ml-2 shrink-0 text-[11px] text-[var(--muted)] tabular-nums">
+                      {MAX_MESSAGE_LENGTH - draft.length}
+                    </span>
+                  ) : null}
+                </div>
 
                 <button
                   type="button"
                   onClick={() => void sendMessage()}
                   disabled={isSending || !draft.trim()}
-                  className="inline-flex h-[2.75rem] items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
+                  aria-label={editingMessage ? "Save edit" : "Send message"}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-sm transition hover:bg-[var(--accent-hover)] active:scale-95 disabled:opacity-40 disabled:active:scale-100"
                 >
-                  {editingMessage ? <Pencil className="h-4 w-4" /> : <SendHorizonal className="h-4 w-4" />}
-                  <span className="hidden sm:inline">{editingMessage ? "Save" : "Send"}</span>
+                  {editingMessage ? <Check className="h-5 w-5" /> : <SendHorizonal className="h-[1.1rem] w-[1.1rem]" />}
                 </button>
-              </div>
-
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span>Press Enter to send, Shift+Enter for a new line.</span>
-                <span>{draft.length}/{MAX_MESSAGE_LENGTH}</span>
               </div>
             </div>
           </>
         )}
       </section>
 
-      <aside className="hidden flex-col gap-3 lg:flex">
-        <div className="rounded-xl border border-white/20 bg-white/20 p-4 backdrop-blur-md">
-          <div className="mb-3 flex items-center gap-2 text-slate-900 dark:text-white">
-            <MessageCircleMore className="h-4 w-4" />
-            <h3 className="text-sm font-bold">Conversation Details</h3>
-          </div>
-
-          <div className="flex items-center gap-3 rounded-lg border border-white/20 bg-white/30 p-3 dark:bg-white/5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/40 bg-blue-600/80 text-sm font-bold text-white">
-              {roomAvatarForDisplay ? (
-                <img src={roomAvatarForDisplay} alt="Chat avatar" className="h-full w-full object-cover" />
-              ) : (
-                getInitials(roomMeta.name)
-              )}
-            </div>
-
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{roomMeta.name}</p>
-              <p className="truncate text-xs text-slate-600 dark:text-slate-300">{roomSubtitleText}</p>
-            </div>
-          </div>
-
-          <div className="mt-3 space-y-2 text-sm text-slate-700 dark:text-slate-200">
-            <p className="flex items-center gap-2">
-              <Users className="h-4 w-4" />
-              Participants: <span className="font-semibold">{participantCount}</span>
-            </p>
-            <p>
-              Messages loaded: <span className="font-semibold">{messages.length}</span>
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={openRoomSettings}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            Customize Chat
-          </button>
-        </div>
-      </aside>
-
-      {actionMessage && (
-        <div
-          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-3 sm:items-center"
-          onClick={() => setActionMessage(null)}
-        >
+      {actionMessage && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-[#07111f]/50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center" onClick={() => setActionMessage(null)}>
           <div
-            className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-3 shadow-2xl dark:border-white/15 dark:bg-slate-900"
+            role="menu"
+            className="w-full max-w-sm overflow-hidden rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-2 border-b border-slate-200 pb-2 dark:border-white/10">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Message options</p>
-              <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">{shortPreview(actionMessage.content)}</p>
+            <div className="border-b border-[var(--line)] px-4 py-3">
+              <p className="text-xs font-semibold text-[var(--muted)]">
+                {actionMessage.authorId === user?.id ? "You" : actionMessage.authorName} · {formatMessageTime(actionMessage.createdAt)}
+              </p>
+              <p className="mt-1 line-clamp-3 text-sm">{actionMessage.content}</p>
             </div>
-
-            <div className="space-y-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyTarget(actionMessage.id);
-                  setActionMessage(null);
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/10"
-              >
-                <Reply className="h-4 w-4" />
-                Reply
-              </button>
-
-              {actionMessage.authorId === user?.id && (
-                <button
-                  type="button"
-                  onClick={() => beginEditingMessage(actionMessage)}
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/10"
-                >
-                  <Pencil className="h-4 w-4" />
-                  Edit
-                </button>
-              )}
-
-              {(actionMessage.authorId === user?.id || profile?.role === "admin") && (
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteMessage(actionMessage)}
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setActionMessage(null)}
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
-              >
-                <X className="h-4 w-4" />
-                Cancel
-              </button>
+            <div className="p-1.5">
+              {[
+                {
+                  show: true,
+                  label: "Reply",
+                  icon: Reply,
+                  onClick: () => {
+                    setReplyTarget(actionMessage.id);
+                    setActionMessage(null);
+                  },
+                },
+                {
+                  show: true,
+                  label: "Copy text",
+                  icon: Copy,
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(actionMessage.content).then(
+                      () => toast.success("Copied."),
+                      () => toast.error("Couldn't copy.")
+                    );
+                    setActionMessage(null);
+                  },
+                },
+                { show: actionMessage.authorId === user?.id, label: "Edit", icon: Pencil, onClick: () => beginEditingMessage(actionMessage) },
+                {
+                  show: actionMessage.authorId === user?.id || profile?.role === "admin",
+                  label: "Delete",
+                  icon: Trash2,
+                  danger: true,
+                  onClick: () => void handleDeleteMessage(actionMessage),
+                },
+              ]
+                .filter((item) => item.show)
+                .map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitem"
+                    onClick={item.onClick}
+                    className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition hover:bg-[var(--quiet)] ${
+                      item.danger ? "text-[var(--danger)]" : ""
+                    }`}
+                  >
+                    <item.icon className="h-4 w-4" />
+                    {item.label}
+                  </button>
+                ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {isRoomSettingsOpen && (
-        <div
-          className="fixed inset-0 z-[110] flex items-end justify-center bg-black/50 p-3 sm:items-center"
-          onClick={() => {
-            setIsRoomSettingsOpen(false);
-            clearRoomAvatarSelection();
-          }}
-        >
+      {isRoomSettingsOpen && createPortal(
+        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-[#07111f]/55 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center" onClick={closeRoomSettings}>
           <div
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-white/15 dark:bg-slate-900"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-settings-title"
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-[1.6rem] border border-[var(--line)] bg-[var(--surface)] p-5 text-[var(--ink)] shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2 dark:border-white/10">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Chat Settings</h3>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="chat-settings-title" className="text-xl font-semibold tracking-tight">
+                Chat settings
+              </h2>
               <button
                 type="button"
-                onClick={() => {
-                  setIsRoomSettingsOpen(false);
-                  clearRoomAvatarSelection();
-                }}
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-300 dark:hover:bg-white/10"
+                onClick={closeRoomSettings}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--quiet)]"
                 aria-label="Close chat settings"
               >
                 <X className="h-5 w-5" />
@@ -1305,25 +1281,24 @@ export default function ChatRoom() {
             </div>
 
             {!isRoomSettingsAvailable && (
-              <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <div className="mb-3 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 Chat settings are temporarily unavailable.
               </div>
             )}
 
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-slate-100 text-sm font-bold text-slate-700 dark:border-white/20 dark:bg-white/10 dark:text-slate-200">
+            <div className="space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent)] text-lg font-semibold text-white">
                   {roomAvatarForEditor ? (
-                    <img src={roomAvatarForEditor} alt="Room avatar preview" className="h-full w-full object-cover" />
+                    <img src={roomAvatarForEditor} alt="" className="h-full w-full object-cover" />
                   ) : (
                     getInitials(roomNameDraft || roomMeta.name)
                   )}
                 </div>
-
-                <div className="flex-1 space-y-2">
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--quiet)] px-4 text-sm font-semibold transition hover:brightness-95">
                     <ImageIcon className="h-4 w-4" />
-                    Upload chat picture
+                    Upload picture
                     <input
                       type="file"
                       accept="image/*"
@@ -1332,83 +1307,79 @@ export default function ChatRoom() {
                       disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
                     />
                   </label>
-
-                  <button
-                    type="button"
-                    onClick={clearRoomAvatarSelection}
-                    disabled={!roomAvatarFile || isSavingRoomSettings}
-                    className="ml-2 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    Clear upload
-                  </button>
+                  {roomAvatarFile ? (
+                    <button
+                      type="button"
+                      onClick={clearRoomAvatarSelection}
+                      disabled={isSavingRoomSettings}
+                      className="inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      <X className="h-4 w-4" />
+                      Clear
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Chat Name</label>
+                <label htmlFor="room-name" className="text-sm font-semibold">
+                  Name
+                </label>
                 <input
+                  id="room-name"
                   type="text"
                   value={roomNameDraft}
                   onChange={(event) => setRoomNameDraft(event.target.value)}
                   placeholder="Community Chat"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-white/20 dark:bg-slate-950 dark:text-slate-100"
+                  className={inputClass}
                   disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Subtitle</label>
+                <label htmlFor="room-subtitle" className="text-sm font-semibold">
+                  Subtitle
+                </label>
                 <input
+                  id="room-subtitle"
                   type="text"
                   value={roomSubtitleDraft}
                   onChange={(event) => setRoomSubtitleDraft(event.target.value)}
                   placeholder="What this chat is about"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-white/20 dark:bg-slate-950 dark:text-slate-100"
+                  className={inputClass}
                   disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Chat Picture URL</label>
+                <label htmlFor="room-avatar-url" className="text-sm font-semibold">
+                  Picture link <span className="font-normal text-[var(--muted)]">(optional)</span>
+                </label>
                 <input
+                  id="room-avatar-url"
                   type="url"
                   value={roomAvatarUrlDraft}
                   onChange={(event) => setRoomAvatarUrlDraft(event.target.value)}
-                  placeholder="https://example.com/chat-image.jpg"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-white/20 dark:bg-slate-950 dark:text-slate-100"
+                  placeholder="https://…"
+                  className={inputClass}
                   disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
                 />
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Upload from device or paste image URL. Uploaded file takes priority.
-                </p>
+                <p className="mt-1.5 text-xs text-[var(--muted)]">An uploaded picture wins over a link.</p>
               </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRoomSettingsOpen(false);
-                  clearRoomAvatarSelection();
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-white/20 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSaveRoomSettings()}
-                disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
-              >
-                <Save className="h-4 w-4" />
-                {isSavingRoomSettings ? "Saving..." : "Save changes"}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleSaveRoomSettings()}
+              disabled={isSavingRoomSettings || !isRoomSettingsAvailable}
+              className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-50"
+            >
+              {isSavingRoomSettings ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {isSavingRoomSettings ? "Saving" : "Save"}
+            </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -10,6 +10,7 @@ import AdminPanel from "@/components/AdminPanel";
 import DayClassSheet, { type SheetPhase } from "@/components/DayClassSheet";
 import { supabase } from "@/utils/supabase";
 import { formatTime } from "@/utils/time";
+import { useVisibleInterval } from "@/utils/use-visible-interval";
 import { toast } from "sonner";
 import AppLoading from "@/components/AppLoading";
 
@@ -105,41 +106,19 @@ export default function Home() {
     }
   }, []);
 
-  // Load once, then keep fresh while the app is visible. Hidden tabs don't poll.
   useEffect(() => {
-    if (!user) return;
-    void fetchSchedules();
+    if (user) void fetchSchedules();
+  }, [user, fetchSchedules]);
 
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-    const refresh = () => {
+  // Keep fresh while the app is visible. Hidden tabs don't poll.
+  useVisibleInterval(
+    () => {
       setNow(new Date());
       void fetchSchedules();
-    };
-    const start = () => {
-      if (intervalId === null) intervalId = setInterval(refresh, REFRESH_MS);
-    };
-    const stop = () => {
-      if (intervalId !== null) clearInterval(intervalId);
-      intervalId = null;
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        refresh();
-        start();
-      } else {
-        stop();
-      }
-    };
-
-    if (document.visibilityState === "visible") start();
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("online", refresh);
-    return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("online", refresh);
-    };
-  }, [user, fetchSchedules]);
+    },
+    REFRESH_MS,
+    Boolean(user)
+  );
 
   const monthGrid = useMemo(() => buildMonthGrid(view.year, view.month), [view.year, view.month]);
 
