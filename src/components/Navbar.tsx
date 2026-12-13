@@ -17,7 +17,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const { user, profile } = useAuth();
 
-  if (pathname === "/login" || pathname === "/register" || pathname === "/welcome" || (user && profile && profile.name_confirmed !== true)) {
+  if (pathname === "/login" || pathname === "/register" || pathname === "/welcome" || pathname === "/get" || (user && profile && profile.name_confirmed !== true)) {
     return null;
   }
 

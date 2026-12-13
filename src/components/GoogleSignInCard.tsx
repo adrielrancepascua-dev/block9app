@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/SupabaseAuthContext";
-import { AuthScreen, AuthSwitch, GoogleButton } from "@/components/auth-ui";
+import { AuthError, AuthScreen, AuthSwitch, GoogleButton } from "@/components/auth-ui";
 
 export default function GoogleSignInCard({
   subtitle,
@@ -55,11 +55,7 @@ export default function GoogleSignInCard({
 
   return (
     <AuthScreen subtitle={subtitle}>
-      {error ? (
-        <div className="mb-4 rounded-2xl border border-rose-200/40 bg-rose-500/20 px-3 py-2.5 text-sm text-rose-50">
-          {error}
-        </div>
-      ) : null}
+      {error ? <AuthError>{error}</AuthError> : null}
       <GoogleButton label={buttonLabel} pending={pending} onClick={start} />
       <AuthSwitch prompt={prompt} href={href} label={linkLabel} />
     </AuthScreen>

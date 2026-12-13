@@ -10,6 +10,7 @@ import { supabase } from "@/utils/supabase";
 import { toast } from "sonner";
 import { ImageIcon, Save, Upload, UserRound, X } from "lucide-react";
 import AppLoading from "@/components/AppLoading";
+import InstallCard from "@/components/InstallCard";
 
 export default function SettingsPage() {
   const { user, profile, loading, signOut } = useAuth();
@@ -252,6 +253,8 @@ export default function SettingsPage() {
             ))}
           </div>
         </section>
+
+        <InstallCard />
 
         <section className="rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface)] p-5">
           <label htmlFor="name" className="block text-sm font-semibold text-[var(--ink)]">

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Block 9",
   "short_name": "Block 9",
-  "description": "Class schedule and freedom wall for Block 9",
+  "description": "Class schedule, freedom wall and chat for Block 9",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -33,6 +33,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://block9app.vercel.app/manifest.json"
     }
   ]
 }

@@ -1,23 +1,32 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { ChevronDown, Smartphone } from "lucide-react";
 import { useAuth } from "@/context/SupabaseAuthContext";
-import { AuthScreen, GoogleButton } from "@/components/auth-ui";
+import { AuthDivider, AuthError, AuthField, AuthScreen, GoogleButton, PrimaryButton } from "@/components/auth-ui";
+import { useInstallState } from "@/components/InstallPrompt";
 
-const inputClass =
-  "w-full rounded-2xl border border-white/35 bg-white/15 px-4 py-3.5 text-base text-white outline-none placeholder:text-white/60 focus:border-white focus:ring-2 focus:ring-white/30";
+const METHOD_KEY = "block9-login-method";
+const noSubscribe = () => () => {};
+const readLastMethod = () => localStorage.getItem(METHOD_KEY);
 
 export default function LoginPage() {
   const { signIn, signInWithGoogle } = useAuth();
+  const install = useInstallState();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"email" | "google" | "signup" | null>(null);
+  const [emailOpened, setShowEmail] = useState(false);
+  // Open the email form straight away for people who signed in with it last time.
+  const lastMethod = useSyncExternalStore(noSubscribe, readLastMethod, () => null);
+  const showEmail = emailOpened || lastMethod === "email";
 
   const startGoogle = async (nextPath: string, mode: "google" | "signup") => {
     setError("");
     setPending(mode);
+    localStorage.setItem(METHOD_KEY, "google");
     try {
       await signInWithGoogle(nextPath);
     } catch (err: unknown) {
@@ -32,6 +41,7 @@ export default function LoginPage() {
     setPending("email");
     try {
       await signIn(email.trim(), password);
+      localStorage.setItem(METHOD_KEY, "email");
     } catch (err: unknown) {
       setPending(null);
       setError(readableAuthError(err));
@@ -39,66 +49,53 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthScreen subtitle="Sign in with your email. New accounts start with Google.">
-      {error ? (
-        <div className="mb-4 rounded-2xl border border-rose-200/40 bg-rose-500/20 px-3 py-2.5 text-sm text-rose-50">
-          {error}
-        </div>
-      ) : null}
-      <form onSubmit={submit} className="space-y-3">
-        <div>
-          <label htmlFor="email" className="mb-2 block text-sm font-medium text-white">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            autoComplete="email"
-            required
-            placeholder="you@gmail.com"
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <label htmlFor="password" className="mb-2 block text-sm font-medium text-white">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-            placeholder="Your password"
-            className={inputClass}
-          />
-        </div>
+    <AuthScreen subtitle="Class schedule, freedom wall and chat for the block.">
+      {error ? <AuthError>{error}</AuthError> : null}
+
+      <GoogleButton label="Continue with Google" pending={pending === "google"} onClick={() => void startGoogle("/", "google")} />
+
+      {showEmail ? (
+        <>
+          <AuthDivider>or with your email</AuthDivider>
+          <form onSubmit={submit} className="space-y-3">
+            <AuthField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              inputMode="email"
+              required
+              placeholder="you@gmail.com"
+            />
+            <AuthField
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+              placeholder="Your password"
+            />
+            <div className="pt-1">
+              <PrimaryButton pending={pending === "email"} pendingLabel="Signing in">
+                Sign in
+              </PrimaryButton>
+            </div>
+          </form>
+        </>
+      ) : (
         <button
-          type="submit"
-          disabled={pending !== null}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4f91] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
+          type="button"
+          onClick={() => setShowEmail(true)}
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-full border border-white/30 text-sm font-semibold text-white transition hover:bg-white/10 active:scale-[0.98]"
         >
-          {pending === "email" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {pending === "email" ? "Signing in" : "Sign in"}
+          Sign in with email
+          <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </button>
-      </form>
+      )}
 
-      <div className="my-4 flex items-center gap-3 text-xs font-medium tracking-wide text-white/55">
-        <span className="h-px flex-1 bg-white/25" />
-        or
-        <span className="h-px flex-1 bg-white/25" />
-      </div>
-
-      <GoogleButton
-        label="Continue with Google"
-        pending={pending === "google"}
-        onClick={() => void startGoogle("/", "google")}
-      />
-
-      <p className="mt-6 text-center text-sm text-white/80">
+      <p className="mt-6 text-center text-sm text-white/75">
         New here?{" "}
         <button
           type="button"
@@ -109,6 +106,16 @@ export default function LoginPage() {
           {pending === "signup" ? "Opening Google" : "Create an account"}
         </button>
       </p>
+
+      {install.ready && !install.standalone ? (
+        <Link
+          href="/get"
+          className="mx-auto mt-4 flex w-fit items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white/85 transition hover:bg-white/15 hover:text-white"
+        >
+          <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+          Get the app
+        </Link>
+      ) : null}
     </AuthScreen>
   );
 }

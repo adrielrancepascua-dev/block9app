@@ -14,6 +14,15 @@ npm run cap:sync:android
 npm run android:open
 ```
 
+## Installing the app
+
+Share **https://block9app.vercel.app/get** with classmates. That page works out the device and shows the right path:
+one-tap Install on Android Chrome and desktop, the Share → Add to Home Screen steps on iPhone, an "Open in Chrome"
+button when the link was opened inside Messenger or Facebook (those browsers can't install), and a QR code on a computer.
+
+The in-app install banner shows only on the home screen, only when it can actually help, and closing it hides it
+for 30 days on that device. Settings → The app always has Install and Share with classmates.
+
 ## Supabase
 
 This repo is linked to the hosted **BLOCK9** project (`hellbzfjmfkrssdsdmrr`, Seoul).

@@ -2,13 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
 import { useAuth } from "@/context/SupabaseAuthContext";
-import { AuthScreen } from "@/components/auth-ui";
+import { AuthError, AuthField, AuthScreen, PrimaryButton } from "@/components/auth-ui";
 import AppLoading from "@/components/AppLoading";
-
-const inputClass =
-  "w-full rounded-2xl border border-white/35 bg-white/15 px-4 py-3.5 text-base text-white outline-none placeholder:text-white/60 focus:border-white focus:ring-2 focus:ring-white/30";
 
 export default function WelcomePage() {
   const { user, profile, loading, profileReady, finishAccount } = useAuth();
@@ -71,71 +67,49 @@ export default function WelcomePage() {
   }
 
   return (
-    <AuthScreen subtitle="You are in with Google. Set the name, email, and password you will use next time.">
-      <form onSubmit={save} className="space-y-4">
-        <div>
-          <label htmlFor="displayName" className="mb-2 block text-sm font-medium text-white">
-            Your name
-          </label>
-          <input
-            id="displayName"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (error) setError("");
-            }}
-            autoComplete="nickname"
-            maxLength={80}
-            placeholder="Any name you like"
-            className={inputClass}
-          />
+    <AuthScreen subtitle="You're in with Google. Pick the name classmates see, and a password for next time.">
+      {error ? <AuthError>{error}</AuthError> : null}
+      <form onSubmit={save} className="space-y-3.5">
+        <AuthField
+          label="Your name"
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (error) setError("");
+          }}
+          autoComplete="nickname"
+          maxLength={80}
+          placeholder="What classmates will see"
+        />
+        <AuthField
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            if (error) setError("");
+          }}
+          autoComplete="email"
+          inputMode="email"
+          placeholder="you@gmail.com"
+          hint="From the Gmail you just used. You'll sign in with this next time."
+        />
+        <AuthField
+          label="Password"
+          type="password"
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            if (error) setError("");
+          }}
+          autoComplete="new-password"
+          placeholder="At least 6 characters"
+        />
+        <div className="pt-1">
+          <PrimaryButton pending={saving} pendingLabel="Saving">
+            Save and continue
+          </PrimaryButton>
         </div>
-        <div>
-          <label htmlFor="accountEmail" className="mb-2 block text-sm font-medium text-white">
-            Email
-          </label>
-          <input
-            id="accountEmail"
-            type="email"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              if (error) setError("");
-            }}
-            autoComplete="email"
-            placeholder="you@gmail.com"
-            className={inputClass}
-          />
-          <p className="mt-2 text-xs leading-relaxed text-white/65">
-            Filled in from the Gmail you just used. This is the email for next time.
-          </p>
-        </div>
-        <div>
-          <label htmlFor="newPassword" className="mb-2 block text-sm font-medium text-white">
-            Password
-          </label>
-          <input
-            id="newPassword"
-            type="password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              if (error) setError("");
-            }}
-            autoComplete="new-password"
-            placeholder="At least 6 characters"
-            className={inputClass}
-          />
-        </div>
-        {error ? <p className="text-sm text-rose-100">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={saving}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4f91] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
-        >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {saving ? "Saving" : "Save and continue"}
-        </button>
       </form>
     </AuthScreen>
   );
