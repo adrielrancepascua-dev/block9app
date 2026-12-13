@@ -7,7 +7,7 @@ import { CalendarClock, MessageCircle, StickyNote } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useUnread } from "@/utils/use-unread";
 
-const HIDDEN_ON = new Set(["/login", "/register", "/welcome", "/get", "/forgot", "/reset"]);
+const HIDDEN_ON = new Set(["/login", "/register", "/welcome", "/get", "/forgot", "/reset", "/privacy"]);
 
 function Avatar({ url, name, size }: { url?: string | null; name: string; size: number }) {
   return (

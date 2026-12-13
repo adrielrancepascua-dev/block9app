@@ -15,7 +15,7 @@ export default function NameGate({ children }: { children: React.ReactNode }) {
     if (loading || !profileReady || !user) return;
 
     const needsName = !profile || profile.name_confirmed !== true;
-    if (needsName && pathname !== "/welcome" && pathname !== "/get" && pathname !== "/reset") {
+    if (needsName && pathname !== "/welcome" && pathname !== "/get" && pathname !== "/reset" && pathname !== "/privacy") {
       router.replace("/welcome");
       return;
     }

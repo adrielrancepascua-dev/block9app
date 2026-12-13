@@ -29,6 +29,11 @@ export function AuthScreen({ subtitle, children }: { subtitle: string; children:
           <p className="mx-auto mt-3 max-w-[17rem] text-sm leading-relaxed text-white/75">{subtitle}</p>
         </div>
         {children}
+        <p className="mt-5 text-center text-xs text-white/50">
+          <Link href="/privacy" className="underline decoration-white/25 underline-offset-4 hover:text-white/80">
+            Privacy
+          </Link>
+        </p>
       </main>
     </div>
   );
