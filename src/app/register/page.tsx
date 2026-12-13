@@ -21,7 +21,6 @@ export default function RegisterPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"email" | "google" | null>(null);
 
@@ -34,15 +33,6 @@ export default function RegisterPage() {
     }
     setPending("email");
     try {
-      const check = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secretCode: code }),
-      });
-      if (!check.ok) {
-        const body = await check.json().catch(() => ({}));
-        throw new Error(body.message || "That class code isn't right.");
-      }
       await signUp({ name, email, password });
       localStorage.setItem("block9-login-method", "email");
       router.replace("/");
@@ -64,7 +54,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <AuthScreen subtitle="Join the block. Ask your class rep for the class code.">
+    <AuthScreen subtitle="Join the block. Takes a few seconds.">
       {error ? <AuthError>{error}</AuthError> : null}
 
       <form onSubmit={submit} className="space-y-3">
@@ -96,15 +86,6 @@ export default function RegisterPage() {
           required
           minLength={8}
           placeholder="At least 8 characters"
-        />
-        <AuthField
-          label="Class code"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          autoComplete="off"
-          autoCapitalize="characters"
-          required
-          placeholder="From your class rep"
         />
         <div className="pt-1">
           <PrimaryButton pending={pending === "email"} pendingLabel="Creating your account">

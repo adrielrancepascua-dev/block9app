@@ -40,7 +40,6 @@ interface DragState {
 }
 
 const NOTE_COLORS = ["#ffe56a", "#ffc1cc", "#ffd7b5", "#d7f5c8", "#c9e4ff", "#e4d4ff"];
-const CLEAR_VOTE_TARGET = 35;
 
 const timeAgo = (iso: string) => {
   const then = new Date(iso).getTime();
@@ -68,12 +67,7 @@ export default function FreedomWall() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
-  const [clearVoteCount, setClearVoteCount] = useState(0);
-  const [hasVotedToClear, setHasVotedToClear] = useState(false);
-  const [isVoting, setIsVoting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
-  const [voteError, setVoteError] = useState<string | null>(null);
-  const [isVoteFeatureAvailable, setIsVoteFeatureAvailable] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [hearts, setHearts] = useState<Record<string, string[]>>({});
@@ -92,8 +86,6 @@ export default function FreedomWall() {
   const BOARD_MULTIPLIER = 4;
   const MIN_ZOOM = 1 / 4;
   const MAX_ZOOM = 1.6;
-
-  const clearProgress = Math.min(100, (clearVoteCount / CLEAR_VOTE_TARGET) * 100);
 
   const limitPan = (x: number, y: number, scale: number) => {
     const view = viewportRef.current;
@@ -165,38 +157,6 @@ export default function FreedomWall() {
     return NOTE_COLORS[charCode % NOTE_COLORS.length];
   };
 
-  const fetchClearVotes = async () => {
-    if (!user) {
-      setClearVoteCount(0);
-      setHasVotedToClear(false);
-      setVoteError(null);
-      return;
-    }
-
-    try {
-      const [countRes, mineRes] = await Promise.all([
-        db.count("freedom_wall_clear_votes"),
-        db.maybe("freedom_wall_clear_votes", user.id),
-      ]);
-
-      if (isMissingTable(countRes.error)) {
-        setIsVoteFeatureAvailable(false);
-        return;
-      }
-
-      if (countRes.error) throw new Error(countRes.error.message);
-      if (mineRes.error) throw new Error(mineRes.error.message);
-
-      setIsVoteFeatureAvailable(true);
-      setClearVoteCount(countRes.data);
-      setHasVotedToClear(Boolean(mineRes.data));
-      setVoteError(null);
-    } catch (err: unknown) {
-      console.error("Error fetching clear votes:", err);
-      setVoteError("Vote status is temporarily unavailable.");
-    }
-  };
-
   const fetchPosts = async (showSpinner = true) => {
     try {
       if (showSpinner) setIsLoading(true);
@@ -241,32 +201,21 @@ export default function FreedomWall() {
   useEffect(() => {
     if (!user) {
       setPosts([]);
-      setClearVoteCount(0);
-      setHasVotedToClear(false);
       setIsLoading(false);
       return;
     }
 
     fetchPosts(true);
-    fetchClearVotes();
   }, [user]);
 
   useVisibleInterval(
     () => {
       if (dragRef.current) return;
       void fetchPosts(false);
-      void fetchClearVotes();
     },
     60000,
     Boolean(user)
   );
-
-  useEffect(() => {
-    if (!user) return;
-    return subscribe("freedom_wall_clear_votes", () => {
-      fetchClearVotes();
-    });
-  }, [user]);
 
   useEffect(() => {
     return subscribe<Omit<Post, "id" | "created_at" | "author_name">>("freedom_wall", async ({ type, row }) => {
@@ -563,31 +512,6 @@ export default function FreedomWall() {
     setSelectedPost(null);
   };
 
-  const handleVoteToClear = async () => {
-    if (!user || hasVotedToClear || !isVoteFeatureAvailable) return;
-    setIsVoting(true);
-    setVoteError(null);
-    try {
-      const { error: voteInsertError } = await db.create(
-        "freedom_wall_clear_votes",
-        { user_id: user.id },
-        { id: user.id, permissions: ownerOnly(user.id) },
-      );
-      if (isMissingTable(voteInsertError)) {
-        setIsVoteFeatureAvailable(false);
-        return;
-      }
-      // 409 means this person already voted, which is what they wanted.
-      if (voteInsertError && voteInsertError.code !== 409) throw new Error(voteInsertError.message);
-      await fetchClearVotes();
-    } catch (err: unknown) {
-      console.error("Error voting to clear wall:", err);
-      setVoteError("Could not submit your vote right now.");
-    } finally {
-      setIsVoting(false);
-    }
-  };
-
   const handleAdminClearAll = async () => {
     if (profile?.role !== "admin") return;
     if (!confirmClear) {
@@ -597,7 +521,7 @@ export default function FreedomWall() {
     }
     setConfirmClear(false);
     setIsClearing(true);
-    setVoteError(null);
+    setError(null);
     try {
       const postIds = posts.map((post) => post.id).filter((id) => !id.startsWith("temp-"));
       if (postIds.length > 0) {
@@ -605,15 +529,11 @@ export default function FreedomWall() {
         const deletePostsError = results.find((result) => result.error)?.error;
         if (deletePostsError) throw new Error(deletePostsError.message);
       }
-      const votes = await db.listAll("freedom_wall_clear_votes");
-      await Promise.all((votes.data ?? []).map((vote) => db.remove("freedom_wall_clear_votes", vote.id)));
       setPosts([]);
-      setClearVoteCount(0);
-      setHasVotedToClear(false);
       setSelectedPost(null);
     } catch (err: unknown) {
       console.error("Error clearing Freedom Wall:", err);
-      setVoteError("Could not clear the wall right now.");
+      setError("Could not clear the wall right now.");
     } finally {
       setIsClearing(false);
     }
@@ -718,43 +638,23 @@ export default function FreedomWall() {
             ) : null}
           </div>
 
-          {isVoteFeatureAvailable ? (
-            <div data-board-ui="true" className="pointer-events-auto flex max-w-full items-center gap-2 self-start rounded-full bg-[#fff8ee]/90 py-1 pr-1 pl-3 text-xs font-semibold text-[#3a2412] shadow-[0_6px_18px_rgba(40,20,6,0.22)] backdrop-blur-md">
-              <span className="whitespace-nowrap tabular-nums">
-                Clear votes {clearVoteCount}/{CLEAR_VOTE_TARGET}
-              </span>
-              <span className="h-1.5 w-14 overflow-hidden rounded-full bg-[#7a4e2d]/20 sm:w-20" aria-hidden="true">
-                <span className="block h-full rounded-full bg-[#c0582d] transition-[width] duration-500" style={{ width: `${clearProgress}%` }} />
-              </span>
-              <button
-                type="button"
-                onClick={handleVoteToClear}
-                disabled={isVoting || hasVotedToClear || !user}
-                className={`inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-full px-3 transition ${
-                  hasVotedToClear ? "bg-transparent text-[#5a3418]" : "bg-[#3a2412] text-white hover:bg-[#4d3119]"
-                } disabled:cursor-default`}
-              >
-                {hasVotedToClear ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-                {hasVotedToClear ? "Voted" : isVoting ? "Sending" : "Vote"}
-              </button>
-              {profile?.role === "admin" ? (
-                <button
-                  type="button"
-                  onClick={handleAdminClearAll}
-                  disabled={isClearing || posts.length === 0}
-                  className={`min-h-8 whitespace-nowrap rounded-full px-3 text-white transition disabled:opacity-50 ${
-                    confirmClear ? "bg-[#c0222f]" : "bg-[#9f2d3a]"
-                  }`}
-                >
-                  {isClearing ? "Clearing" : confirmClear ? "Tap to confirm" : "Clear"}
-                </button>
-              ) : null}
-            </div>
+          {profile?.role === "admin" && posts.length > 0 ? (
+            <button
+              type="button"
+              onClick={handleAdminClearAll}
+              disabled={isClearing}
+              data-board-ui="true"
+              className={`pointer-events-auto min-h-8 self-start whitespace-nowrap rounded-full px-3.5 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(40,20,6,0.22)] transition disabled:opacity-50 ${
+                confirmClear ? "bg-[#c0222f]" : "bg-[#9f2d3a]/90"
+              }`}
+            >
+              {isClearing ? "Clearing" : confirmClear ? "Tap again to clear everything" : "Clear wall"}
+            </button>
           ) : null}
 
-          {voteError || error ? (
+          {error ? (
             <p role="alert" data-board-ui="true" className="pointer-events-auto self-start rounded-full bg-[#9f2d3a] px-3 py-1.5 text-xs font-semibold text-white shadow-md">
-              {error || voteError}
+              {error}
             </p>
           ) : null}
         </div>

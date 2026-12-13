@@ -12,7 +12,6 @@ export default function WelcomePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [seeded, setSeeded] = useState(false);
@@ -49,24 +48,11 @@ export default function WelcomePage() {
       setError("Use at least 8 characters for the password.");
       return;
     }
-    if (!code.trim()) {
-      setError("Enter the class code from your class group chat.");
-      return;
-    }
 
     setSaving(true);
     setError("");
 
     try {
-      const check = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secretCode: code.trim() }),
-      });
-      if (!check.ok) {
-        const body = await check.json().catch(() => ({}));
-        throw new Error(body.message || "That class code isn't right.");
-      }
       await finishAccount({ name: trimmed, email, password });
       router.replace("/");
     } catch (err: unknown) {
@@ -80,7 +66,7 @@ export default function WelcomePage() {
   }
 
   return (
-    <AuthScreen subtitle="You're in with Google. Pick the name classmates see, a password for next time, and enter the class code.">
+    <AuthScreen subtitle="You're in with Google. Pick the name classmates see, and a password for next time.">
       {error ? <AuthError>{error}</AuthError> : null}
       <form onSubmit={save} className="space-y-3.5">
         <AuthField
@@ -117,18 +103,6 @@ export default function WelcomePage() {
           }}
           autoComplete="new-password"
           placeholder="At least 8 characters"
-        />
-        <AuthField
-          label="Class code"
-          value={code}
-          onChange={(event) => {
-            setCode(event.target.value);
-            if (error) setError("");
-          }}
-          autoComplete="off"
-          autoCapitalize="characters"
-          placeholder="From the class group chat"
-          hint="Keeps Block 9 to our section."
         />
         <div className="pt-1">
           <PrimaryButton pending={saving} pendingLabel="Saving">
