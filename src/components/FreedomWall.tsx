@@ -113,19 +113,47 @@ export default function FreedomWall() {
     setPan(limited);
   };
 
-  const getAutoPlacement = () => {
-    for (let attempt = 0; attempt < 14; attempt += 1) {
-      const spot = {
-        x: Math.round(10 + Math.random() * 80),
-        y: Math.round(10 + Math.random() * 80),
-      };
-      const crowded = posts.some((post) => Math.hypot(post.x_pos - spot.x, post.y_pos - spot.y) < 7);
-      if (!crowded) return spot;
-    }
+  /** Where the middle of the screen is on the board, in board percent. */
+  const viewCenter = () => {
+    const view = viewportRef.current;
+    if (!view?.clientWidth || !view.clientHeight) return { x: 50, y: 50, halfX: 12.5, halfY: 12.5 };
+    const span = BOARD_MULTIPLIER * zoomRef.current;
     return {
-      x: Math.round(10 + Math.random() * 80),
-      y: Math.round(10 + Math.random() * 80),
+      x: 50 - (panRef.current.x * 100) / (view.clientWidth * span),
+      y: 50 - (panRef.current.y * 100) / (view.clientHeight * span),
+      // Half of what's visible, in board percent.
+      halfX: 50 / span,
+      halfY: 50 / span,
     };
+  };
+
+  /** New notes land in the middle of what you're looking at, nudged aside if one is already there. */
+  const getAutoPlacement = () => {
+    const center = viewCenter();
+    const spread = { x: Math.min(4, center.halfX * 0.5), y: Math.min(4, center.halfY * 0.5) };
+    const place = (dx: number, dy: number) => ({
+      x: Math.round(clamp(center.x + dx, 12, 88)),
+      y: Math.round(clamp(center.y + dy, 14, 86)),
+    });
+    const candidates = [place(0, 0)];
+    for (let ring = 1; ring <= 2; ring += 1) {
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        candidates.push(place(Math.cos(angle) * spread.x * ring * 0.6, Math.sin(angle) * spread.y * ring * 0.6));
+      }
+    }
+    return candidates.find((spot) => !posts.some((post) => Math.hypot(post.x_pos - spot.x, post.y_pos - spot.y) < 2)) ?? candidates[0];
+  };
+
+  /** Pan so a board spot (in percent) sits in the middle of the screen. */
+  const centerOn = (x: number, y: number) => {
+    const view = viewportRef.current;
+    if (!view?.clientWidth) return;
+    const span = BOARD_MULTIPLIER * zoomRef.current;
+    applyView(zoomRef.current, {
+      x: ((50 - x) / 100) * view.clientWidth * span,
+      y: ((50 - y) / 100) * view.clientHeight * span,
+    });
   };
 
   const getPostColor = (post: Post) => {
@@ -193,6 +221,11 @@ export default function FreedomWall() {
       });
 
       setPosts(postsWithAuthors);
+      // First load: start on the newest note so the wall never looks empty when it isn't.
+      if (showSpinner && postsWithAuthors[0]) {
+        const newest = postsWithAuthors[0];
+        window.requestAnimationFrame(() => centerOn(newest.x_pos, newest.y_pos));
+      }
     } catch (err: unknown) {
       console.error("Error fetching posts:", err);
       setError("Failed to load posts");
