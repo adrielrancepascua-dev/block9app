@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronDown, Plus, Sparkles } from "lucide-react";
+import { CalendarDays, ChevronDown, Megaphone, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/SupabaseAuthContext";
 import AdminPanel from "@/components/AdminPanel";
 import AppLoading from "@/components/AppLoading";
 import ChromeTint from "@/components/ChromeTint";
 import DayClassSheet, { type SheetPhase } from "@/components/DayClassSheet";
+import Announcements, { AnnouncementComposer } from "@/components/today/Announcements";
 import MonthCalendar from "@/components/today/MonthCalendar";
 import NextUpCard from "@/components/today/NextUpCard";
 import Timeline from "@/components/today/Timeline";
@@ -18,6 +19,7 @@ import { CLASS_PHOTO } from "@/utils/brand";
 import { readCachedSchedules, writeCachedSchedules, type Schedule } from "@/utils/schedule-cache";
 import { supabase } from "@/utils/supabase";
 import { classEnd, formatTime, fromDateKey, greeting, relativeDay, toDateKey } from "@/utils/time";
+import { useAnnouncements } from "@/utils/use-announcements";
 import { useAttendance, type AttendanceStatus } from "@/utils/use-attendance";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 
@@ -73,6 +75,7 @@ export default function Today() {
   const [sheetPhase, setSheetPhase] = useState<SheetPhase>("closed");
   const [composer, setComposer] = useState<{ open: boolean; schedule: Schedule | null }>({ open: false, schedule: null });
   const [showMonth, setShowMonth] = useState(false);
+  const [announcing, setAnnouncing] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -132,6 +135,7 @@ export default function Today() {
 
   const attendanceIds = useMemo(() => [...todays.map((s) => s.id), ...(nextUp ? [nextUp.id] : [])], [todays, nextUp]);
   const { byClass, setMine } = useAttendance(attendanceIds, user?.id);
+  const announcements = useAnnouncements(user?.id);
 
   const onSetStatus = async (status: AttendanceStatus) => {
     if (!nextUp) return;
@@ -199,6 +203,17 @@ export default function Today() {
             <p className="mt-1 text-sm text-white/85">{summary}</p>
           </div>
           {isAdmin ? (
+            <div className="flex shrink-0 gap-2">
+            {announcements.available ? (
+              <button
+                type="button"
+                onClick={() => setAnnouncing(true)}
+                aria-label="Post an announcement"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur-md transition hover:bg-white/25 active:scale-95"
+              >
+                <Megaphone className="h-5 w-5" aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => openComposer(null)}
@@ -208,6 +223,7 @@ export default function Today() {
               <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
               <span className="hidden sm:inline">Add class</span>
             </button>
+            </div>
           ) : null}
         </header>
 
@@ -219,6 +235,16 @@ export default function Today() {
 
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
+            <Announcements
+              items={announcements.visible}
+              canManage={isAdmin}
+              onDismiss={announcements.dismiss}
+              onRemove={(id) => {
+                void announcements.remove(id).then((ok) => {
+                  if (!ok) toast.error("Couldn't delete that announcement.");
+                });
+              }}
+            />
             {showSkeleton ? (
               <TodaySkeleton />
             ) : !hasData ? null : (
@@ -342,6 +368,17 @@ export default function Today() {
             document.body
           )
         : null}
+
+      {mounted && announcing ? (
+        <AnnouncementComposer
+          onClose={() => setAnnouncing(false)}
+          onPost={async (body, expiresAt) => {
+            const ok = await announcements.post(body, expiresAt);
+            if (ok) toast.success("Posted. Everyone sees it on Today.");
+            return ok;
+          }}
+        />
+      ) : null}
 
       {mounted && composer.open
         ? createPortal(

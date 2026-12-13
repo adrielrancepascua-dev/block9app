@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/context/SupabaseAuthContext";
 import { supabase } from "@/utils/supabase";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
-import { Check, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, X } from "lucide-react";
+import { isMissingTable } from "@/utils/use-announcements";
+import { Check, Heart, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, X } from "lucide-react";
 
 interface ProfileData {
   name: string;
@@ -74,6 +75,8 @@ export default function FreedomWall() {
   const [isVoteFeatureAvailable, setIsVoteFeatureAvailable] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [hearts, setHearts] = useState<Record<string, string[]>>({});
+  const [heartsAvailable, setHeartsAvailable] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -282,6 +285,67 @@ export default function FreedomWall() {
       channel.unsubscribe();
     };
   }, []);
+
+  // Hearts: who liked each note. Hidden until the reactions table exists.
+  const postIdsKey = posts
+    .map((post) => post.id)
+    .filter((id) => !id.startsWith("temp-"))
+    .sort()
+    .join(",");
+
+  const fetchHearts = async (idsKey: string) => {
+    if (!idsKey || !user) return;
+    const { data, error: heartsError } = await supabase
+      .from("freedom_wall_reactions")
+      .select("post_id, user_id")
+      .in("post_id", idsKey.split(","));
+    if (isMissingTable(heartsError)) {
+      setHeartsAvailable(false);
+      return;
+    }
+    if (heartsError) return;
+    const next: Record<string, string[]> = {};
+    for (const row of data ?? []) (next[row.post_id] ??= []).push(row.user_id);
+    setHearts(next);
+    setHeartsAvailable(true);
+  };
+
+  useEffect(() => {
+    const id = window.setTimeout(() => void fetchHearts(postIdsKey), 0);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [postIdsKey, user?.id]);
+
+  useEffect(() => {
+    if (!user || !heartsAvailable) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = supabase
+      .channel("freedom_wall_hearts")
+      .on("postgres_changes", { event: "*", schema: "public", table: "freedom_wall_reactions" }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void fetchHearts(postIdsKey), 400);
+      })
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      void channel.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, heartsAvailable, postIdsKey]);
+
+  const toggleHeart = async (postId: string) => {
+    if (!user || postId.startsWith("temp-")) return;
+    const had = (hearts[postId] ?? []).includes(user.id);
+    const previous = hearts;
+    setHearts((current) => ({
+      ...current,
+      [postId]: had ? (current[postId] ?? []).filter((id) => id !== user.id) : [...(current[postId] ?? []), user.id],
+    }));
+    const { error: heartError } = had
+      ? await supabase.from("freedom_wall_reactions").delete().eq("post_id", postId).eq("user_id", user.id)
+      : await supabase.from("freedom_wall_reactions").insert({ post_id: postId, user_id: user.id });
+    if (heartError) setHearts(previous);
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -596,8 +660,14 @@ export default function FreedomWall() {
               <span className="mt-3 line-clamp-6 font-[family-name:var(--font-note)] text-[1.2rem] leading-tight text-[#142033]">
                 {post.content}
               </span>
-              <span className="mt-auto truncate pt-3 text-xs font-semibold text-[#142033]/70">
-                {post.is_anonymous ? "Anonymous" : post.author_name}
+              <span className="mt-auto flex items-center gap-2 pt-3 text-xs font-semibold text-[#142033]/70">
+                <span className="min-w-0 flex-1 truncate">{post.is_anonymous ? "Anonymous" : post.author_name}</span>
+                {heartsAvailable && (hearts[post.id]?.length ?? 0) > 0 ? (
+                  <span className="flex shrink-0 items-center gap-0.5 text-[#c0283f]" aria-label={`${hearts[post.id].length} hearts`}>
+                    <Heart className={`h-3 w-3 ${user && hearts[post.id].includes(user.id) ? "fill-current" : ""}`} aria-hidden="true" />
+                    {hearts[post.id].length}
+                  </span>
+                ) : null}
               </span>
             </button>
           );
@@ -842,16 +912,38 @@ export default function FreedomWall() {
                   {selectedPost.is_anonymous ? "Anonymous" : selectedPost.author_name}
                   <span className="font-normal"> · {timeAgo(selectedPost.created_at)}</span>
                 </p>
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                {heartsAvailable && !selectedPost.id.startsWith("temp-") ? (
+                  (() => {
+                    const liked = Boolean(user && (hearts[selectedPost.id] ?? []).includes(user.id));
+                    const count = hearts[selectedPost.id]?.length ?? 0;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => void toggleHeart(selectedPost.id)}
+                        aria-pressed={liked}
+                        aria-label={liked ? "Remove your heart" : "Heart this note"}
+                        className={`inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold transition active:scale-95 ${
+                          liked ? "bg-[#c0283f] text-white" : "bg-[#142033]/10 text-[#142033] hover:bg-[#142033]/15"
+                        }`}
+                      >
+                        <Heart className={`h-4 w-4 ${liked ? "fill-current" : ""}`} aria-hidden="true" />
+                        {count > 0 ? count : "Heart"}
+                      </button>
+                    );
+                  })()
+                ) : null}
                 {canErase(selectedPost) ? (
                   <button
                     type="button"
                     onClick={() => handleDelete(selectedPost.id)}
-                    className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#142033]/10 px-4 text-sm font-semibold text-[#7a1f2a] transition hover:bg-[#142033]/15"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#142033]/10 px-4 text-sm font-semibold text-[#7a1f2a] transition hover:bg-[#142033]/15"
                   >
                     <Trash2 className="h-4 w-4" />
                     Erase note
                   </button>
                 ) : null}
+                </div>
               </div>
             </div>,
             document.body
