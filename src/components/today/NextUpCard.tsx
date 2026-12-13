@@ -8,7 +8,6 @@ import { classEnd, durationLabel, formatSpan, formatTime, relativeDay } from "@/
 
 const STATUS: Record<AttendanceStatus, { label: string; icon: typeof Check; on: string; word: string }> = {
   going: { label: "Going", icon: Check, on: "bg-emerald-600 text-white shadow-[0_4px_12px_rgba(5,150,105,0.35)]", word: "going" },
-  late: { label: "Late", icon: Clock3, on: "bg-amber-500 text-white shadow-[0_4px_12px_rgba(245,158,11,0.35)]", word: "running late" },
   absent: { label: "Can't go", icon: X, on: "bg-rose-600 text-white shadow-[0_4px_12px_rgba(225,29,72,0.3)]", word: "can't go" },
 };
 
@@ -90,7 +89,7 @@ export default function NextUpCard({
 
   const mine = attendees.find((p) => p.userId === myId)?.status ?? null;
   const going = attendees.filter((p) => p.status === "going");
-  const groups = (["going", "late", "absent"] as AttendanceStatus[]).map((status) => ({
+  const groups = (["going", "absent"] as AttendanceStatus[]).map((status) => ({
     status,
     people: attendees.filter((p) => p.status === status),
   }));
@@ -154,7 +153,7 @@ export default function NextUpCard({
         <p id={`rsvp-${item.id}`} className="mb-2.5 text-xs font-semibold text-[var(--muted)]">
           {mine ? "Your answer" : "Are you going?"}
         </p>
-        <div role="radiogroup" aria-labelledby={`rsvp-${item.id}`} className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-labelledby={`rsvp-${item.id}`} className="grid grid-cols-2 gap-2">
           {(Object.keys(STATUS) as AttendanceStatus[]).map((status) => {
             const meta = STATUS[status];
             const Icon = meta.icon;

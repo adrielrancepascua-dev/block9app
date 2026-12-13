@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { db, ownerOnly, pairId, Query, subscribe } from "@/utils/appwrite";
 import { loadProfiles } from "@/utils/profiles";
 
-export type AttendanceStatus = "going" | "late" | "absent";
+export type AttendanceStatus = "going" | "absent";
 
 export interface Attendee {
   userId: string;
@@ -13,7 +13,8 @@ export interface Attendee {
   avatarUrl: string | null;
 }
 
-type AttendanceRow = { schedule_id: string; user_id: string; status: AttendanceStatus };
+// "late" was an old choice; count anyone who picked it as going.
+type AttendanceRow = { schedule_id: string; user_id: string; status: AttendanceStatus | "late" };
 
 /** Who's going to each class in `scheduleIds`, plus a one-tap way to set your own status. */
 export function useAttendance(scheduleIds: string[], userId: string | undefined) {
@@ -34,7 +35,7 @@ export function useAttendance(scheduleIds: string[], userId: string | undefined)
       const profile = people.get(row.user_id);
       (next[row.schedule_id] ??= []).push({
         userId: row.user_id,
-        status: row.status,
+        status: row.status === "late" ? "going" : row.status,
         name: profile?.name?.trim() || "Classmate",
         avatarUrl: profile?.avatar_url ?? null,
       });
