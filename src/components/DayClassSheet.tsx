@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronUp, Clock3, MapPin, Pencil, Trash2 } from "lucide-react";
+import { ChevronUp, MapPin, Pencil, Trash2 } from "lucide-react";
+import { formatSpan } from "@/utils/time";
 
 export type SheetPhase = "closed" | "peek" | "expanded";
 
@@ -15,22 +16,8 @@ interface ClassItem {
 
 const PEEK_HEIGHT = 152;
 
-const formatTime = (timeStr?: string | null) => {
-  if (!timeStr) return "";
-  const date = new Date(timeStr);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-};
-
-const formatSpan = (start?: string | null, end?: string | null) => {
-  const startLabel = formatTime(start);
-  const endLabel = formatTime(end);
-  if (!endLabel) return startLabel || "Time not set";
-  return `${startLabel} - ${endLabel}`;
-};
-
 const sheetHeight = (count: number) => {
-  const content = 92 + (count === 0 ? 64 : count * 104) + 24;
+  const content = 92 + (count === 0 ? 64 : count * 92) + 24;
   if (typeof window === "undefined") return Math.max(content, PEEK_HEIGHT + 24);
   const cap = Math.min(window.innerHeight * 0.78, window.innerHeight - 96, 640);
   return Math.min(Math.max(content, PEEK_HEIGHT + 24), cap);
@@ -40,6 +27,7 @@ export default function DayClassSheet({
   phase,
   dateLabel,
   classes,
+  now,
   onClose,
   onExpand,
   onCollapse,
@@ -50,6 +38,7 @@ export default function DayClassSheet({
   phase: SheetPhase;
   dateLabel: string;
   classes: ClassItem[];
+  now?: Date;
   onClose: () => void;
   onExpand: () => void;
   onCollapse: () => void;
@@ -240,7 +229,7 @@ export default function DayClassSheet({
               else onExpand();
             }}
           >
-            <span className="h-1.5 w-14 rounded-full bg-[var(--line)]" />
+            <span className="h-1.5 w-12 rounded-full bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]" />
             <span className="mt-2 flex items-center gap-1 text-[11px] font-medium text-[var(--muted)]">
               <ChevronUp className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} />
               {expanded ? "Swipe down" : "Swipe up"}
@@ -249,7 +238,7 @@ export default function DayClassSheet({
           {!expanded ? (
             <div className="px-4 pb-4 text-left">
               <p className="text-base font-semibold">{dateLabel}</p>
-              <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+              <p className="mt-1 text-sm font-semibold text-[var(--accent-text)]">
                 {classes.length === 0 ? "No classes" : `${classes.length} class${classes.length === 1 ? "" : "es"}`}
               </p>
               {classes.length > 0 ? (
@@ -269,17 +258,46 @@ export default function DayClassSheet({
               <p className="mt-3 text-sm text-[var(--muted)]">Nothing scheduled.</p>
             ) : (
               <div className="mt-3 space-y-2">
-                {classes.map((item) => (
-                  <div key={item.id} className="rounded-xl border border-[var(--line)] bg-[var(--quiet)] px-3 py-3">
+                {classes.map((item) => {
+                  const start = new Date(item.start_time).getTime();
+                  const end = item.end_time ? new Date(item.end_time).getTime() : start + 60 * 60_000;
+                  const t = now?.getTime() ?? 0;
+                  const live = t >= start && t < end;
+                  const past = t >= end;
+                  return (
+                  <div
+                    key={item.id}
+                    className={`relative overflow-hidden rounded-2xl border bg-[var(--quiet)] py-3 pr-2 pl-4 ${
+                      live ? "border-[var(--accent-text)]" : "border-[var(--line)]"
+                    } ${past ? "opacity-60" : ""}`}
+                  >
+                    <span
+                      className={`absolute inset-y-3 left-0 w-1 rounded-r-full ${live ? "bg-emerald-500" : "bg-[var(--accent-text)]"}`}
+                      aria-hidden="true"
+                    />
                     <div className="flex items-start justify-between gap-3">
-                      <p className="text-base font-semibold">{item.subject}</p>
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 text-xs font-semibold tabular-nums text-[var(--accent-text)]">
+                          {formatSpan(item.start_time, item.end_time)}
+                          {live ? (
+                            <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-600 uppercase dark:text-emerald-400">
+                              Now
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="mt-0.5 truncate text-base font-semibold">{item.subject}</p>
+                        <p className="mt-0.5 flex items-center gap-1 text-sm text-[var(--muted)]">
+                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.room || "Room not set"}</span>
+                        </p>
+                      </div>
                       {canManage ? (
-                        <span className="flex shrink-0 items-center gap-1">
+                        <span className="flex shrink-0 items-center">
                           <button
                             type="button"
                             aria-label={`Edit ${item.subject}`}
                             onClick={() => onEdit?.(item)}
-                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--surface)]"
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--surface)] hover:text-[var(--ink)]"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
@@ -287,27 +305,20 @@ export default function DayClassSheet({
                             type="button"
                             aria-label={`Delete ${item.subject}`}
                             onClick={() => setPendingDeleteId(item.id)}
-                            className="flex h-8 w-8 items-center justify-center rounded-full text-[#9f2d3a] hover:bg-[var(--surface)]"
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--danger)] transition hover:bg-[var(--surface)]"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--muted)]">
-                      <Clock3 className="h-3.5 w-3.5" />
-                      {formatSpan(item.start_time, item.end_time)}
-                    </p>
-                    <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--muted)]">
-                      <MapPin className="h-3.5 w-3.5" />
-                      {item.room || "Room not set"}
-                    </p>
                     {canManage && pendingDeleteId === item.id ? (
-                      <div className="mt-3 flex items-center justify-end gap-2">
+                      <div className="mt-3 flex items-center justify-end gap-2 pr-2">
+                        <span className="mr-auto text-sm text-[var(--muted)]">Delete this class?</span>
                         <button
                           type="button"
                           onClick={() => setPendingDeleteId(null)}
-                          className="min-h-9 rounded-lg px-3 text-sm font-semibold text-[var(--muted)]"
+                          className="min-h-9 rounded-full px-3 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
                         >
                           Cancel
                         </button>
@@ -317,14 +328,15 @@ export default function DayClassSheet({
                             setPendingDeleteId(null);
                             onDelete?.(item);
                           }}
-                          className="min-h-9 rounded-lg bg-[#9f2d3a] px-3 text-sm font-semibold text-white"
+                          className="min-h-9 rounded-full bg-[#9f2d3a] px-4 text-sm font-semibold text-white"
                         >
                           Delete
                         </button>
                       </div>
                     ) : null}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

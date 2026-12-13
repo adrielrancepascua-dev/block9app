@@ -73,11 +73,12 @@ export default function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="flex min-h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold active:scale-[0.98]"
+                aria-current={active ? "page" : undefined}
+                className="flex min-h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold transition-transform active:scale-[0.96]"
                 title={item.label}
               >
                 <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                  className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200 ${
                     active ? "bg-[var(--accent)] text-white shadow-sm" : "text-[var(--muted)]"
                   }`}
                 >
@@ -104,10 +105,11 @@ export default function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                  aria-current={isActive(item.href) ? "page" : undefined}
+                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
                     isActive(item.href)
-                      ? "bg-[var(--accent)] text-white"
-                      : "text-[var(--muted)] hover:bg-[var(--surface)]"
+                      ? "bg-[var(--accent)] text-white shadow-sm"
+                      : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
                   }`}
                 >
                   {item.icon}

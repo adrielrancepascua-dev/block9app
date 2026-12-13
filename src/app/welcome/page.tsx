@@ -131,7 +131,7 @@ export default function WelcomePage() {
         <button
           type="submit"
           disabled={saving}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4f91] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[#2460ad] active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4f91] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {saving ? "Saving" : "Save and continue"}

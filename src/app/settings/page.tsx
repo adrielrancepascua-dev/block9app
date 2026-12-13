@@ -218,7 +218,7 @@ export default function SettingsPage() {
   const themeOptions: { id: ThemeChoice; label: string }[] = [
     { id: "light", label: "Light" },
     { id: "dark", label: "Dark" },
-    { id: "system", label: "Match phone" },
+    { id: "system", label: "Auto" },
   ];
 
   return (
@@ -233,16 +233,18 @@ export default function SettingsPage() {
 
         <section className="rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface)] p-5">
           <h2 className="text-lg font-semibold text-[var(--ink)]">Appearance</h2>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="Theme" className="mt-4 grid grid-cols-3 gap-1 rounded-2xl border border-[var(--line)] bg-[var(--quiet)] p-1">
             {themeOptions.map((option) => (
               <button
                 key={option.id}
                 type="button"
+                role="radio"
+                aria-checked={theme === option.id}
                 onClick={() => setTheme(option.id)}
-                className={`min-h-11 rounded-xl px-4 text-sm font-semibold ${
+                className={`min-h-10 whitespace-nowrap rounded-xl px-2 text-sm font-semibold transition-colors ${
                   theme === option.id
-                    ? "bg-[var(--accent)] text-white"
-                    : "border border-[var(--line)] bg-[var(--quiet)] text-[var(--ink)]"
+                    ? "bg-[var(--accent)] text-white shadow-sm"
+                    : "text-[var(--muted)] hover:text-[var(--ink)]"
                 }`}
               >
                 {option.label}

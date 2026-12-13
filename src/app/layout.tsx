@@ -5,7 +5,6 @@ import "./globals.css";
 import { AuthProvider } from "@/context/SupabaseAuthContext";
 import Navbar from "@/components/Navbar";
 import { Toaster } from 'sonner';
-import EnvWarning from '@/components/EnvWarning';
 import NameGate from "@/components/NameGate";
 import InstallPrompt from "@/components/InstallPrompt";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -71,7 +70,6 @@ export default function RootLayout({
         <AuthProvider>
           <NameGate>
             <Navbar />
-            {process.env.NODE_ENV !== "production" && <EnvWarning />}
             {children}
             <InstallPrompt />
             <Toaster position="top-center" richColors />

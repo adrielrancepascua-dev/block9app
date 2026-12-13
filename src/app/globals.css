@@ -7,6 +7,9 @@
   --foreground: #142033;
   --accent: #1d4f91;
   --accent-text: #1d4f91;
+  --accent-hover: #2460ad;
+  --accent-soft: rgba(29, 79, 145, 0.11);
+  --danger: #9f2d3a;
   --card: rgba(247, 244, 239, 0.96);
   --surface: #ffffff;
   --quiet: #f3eee8;
@@ -28,6 +31,8 @@
   --line: rgba(255, 255, 255, 0.12);
   --nav: rgba(16, 28, 46, 0.94);
   --accent-text: #9ec4f5;
+  --accent-soft: rgba(158, 196, 245, 0.16);
+  --danger: #f08a96;
   color-scheme: dark;
 }
 
@@ -53,6 +58,51 @@ a,
 input,
 textarea {
   -webkit-tap-highlight-color: transparent;
+}
+
+:where(button, a, [role="button"]):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+@keyframes fade-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--slide-from, 0), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-month {
+  animation: fade-slide-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes brand-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-breathe {
+  animation: brand-breathe 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-month,
+  .animate-breathe {
+    animation: none;
+  }
 }
 
 .auth-backdrop {
@@ -139,5 +189,14 @@ input:-webkit-autofill:focus {
     background: #102033;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+}
+
+@keyframes loading-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
   }
 }

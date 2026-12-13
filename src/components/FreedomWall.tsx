@@ -586,8 +586,8 @@ export default function FreedomWall() {
           ) : null}
         </div>
       ) : null}
-      {voteError ? <p className="px-4 pt-2 text-sm text-[#9f2d3a]">{voteError}</p> : null}
-      {error ? <p className="px-4 pt-2 text-sm text-[#9f2d3a]">{error}</p> : null}
+      {voteError ? <p className="px-4 pt-2 text-sm text-[var(--danger)]">{voteError}</p> : null}
+      {error ? <p className="px-4 pt-2 text-sm text-[var(--danger)]">{error}</p> : null}
 
       <div
         ref={viewportRef}

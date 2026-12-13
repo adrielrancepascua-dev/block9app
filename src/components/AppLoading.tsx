@@ -1,9 +1,16 @@
 export default function AppLoading({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-[#07111f] text-white">
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/15 border-t-sky-300" />
-        <p className="text-sm text-white/75">{label}</p>
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[100dvh] items-center justify-center bg-[#07111f] text-white"
+    >
+      <div className="flex flex-col items-center gap-5">
+        <p className="animate-breathe text-[1.65rem] font-semibold leading-none tracking-[0.24em]">BLOCK 9</p>
+        <span className="relative block h-0.5 w-24 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+          <span className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-sky-300/80 motion-safe:animate-[loading-bar_1.1s_ease-in-out_infinite]" />
+        </span>
+        <span className="sr-only">{label}</span>
       </div>
     </div>
   );
