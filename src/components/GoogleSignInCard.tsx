@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { AuthError, AuthScreen, AuthSwitch, GoogleButton } from "@/components/auth-ui";
 
 export default function GoogleSignInCard({

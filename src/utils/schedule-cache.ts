@@ -6,7 +6,7 @@ export interface Schedule {
   end_time: string | null;
 }
 
-const KEY = "block9-schedules-v1";
+const KEY = "block9-schedules-v2";
 
 /** Last schedule we loaded, so the app opens instantly and works offline. */
 export function readCachedSchedules(): Schedule[] | null {

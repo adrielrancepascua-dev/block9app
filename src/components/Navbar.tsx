@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarClock, MessageCircle, StickyNote } from "lucide-react";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { useUnread } from "@/utils/use-unread";
 
 const HIDDEN_ON = new Set(["/login", "/register", "/welcome", "/get"]);

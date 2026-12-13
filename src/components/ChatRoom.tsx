@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "@/context/SupabaseAuthContext";
-import { supabase } from "@/utils/supabase";
+import { useAuth } from "@/context/AuthContext";
+import { db, ownerOnly, Query, subscribe, uploadImage } from "@/utils/appwrite";
+import { loadProfiles, withProfiles } from "@/utils/profiles";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 import { getLastSeen, markSeen } from "@/utils/last-seen";
 import { createPortal } from "react-dom";
@@ -329,23 +330,25 @@ export default function ChatRoom() {
 
       setError(null);
 
-      const { data, error: fetchError } = await supabase
-        .from("chat_messages")
-        .select("id, author_id, content, created_at, reply_to_id, edited_at, profiles(name, avatar_url)")
-        .order("created_at", { ascending: true })
-        .limit(MESSAGE_LIMIT);
+      // Newest MESSAGE_LIMIT messages; sorted oldest-first below.
+      const { data, error: fetchError } = await db.list<{
+        author_id: string;
+        content: string;
+        reply_to_id: string | null;
+        edited_at: string | null;
+      }>("chat_messages", [Query.orderDesc("$createdAt"), Query.limit(MESSAGE_LIMIT)]);
 
-      if (fetchError?.code === "42P01") {
+      if (fetchError?.code === 404) {
         setIsChatAvailable(false);
         setMessages([]);
         return;
       }
 
-      if (fetchError) throw fetchError;
+      if (fetchError) throw new Error(fetchError.message);
 
       setIsChatAvailable(true);
 
-      const mapped = (data || []).map((row: any) =>
+      const mapped = (await withProfiles(data)).map((row) =>
         toViewMessage(row, row.author_id === user.id ? myDisplayName : undefined)
       );
 
@@ -367,19 +370,15 @@ export default function ChatRoom() {
     if (!user) return;
 
     try {
-      const { data, error: roomError } = await supabase
-        .from("chat_rooms")
-        .select("id, name, subtitle, avatar_url, updated_at")
-        .eq("id", "global")
-        .maybeSingle();
+      const { data, error: roomError } = await db.maybe("chat_rooms", "global");
 
-      if (roomError?.code === "42P01") {
+      if (roomError?.code === 404) {
         setIsRoomSettingsAvailable(false);
         setRoomMeta(DEFAULT_ROOM_META);
         return;
       }
 
-      if (roomError) throw roomError;
+      if (roomError) throw new Error(roomError.message);
 
       if (data) {
         setRoomMeta(mapRoomRow(data));
@@ -394,26 +393,20 @@ export default function ChatRoom() {
         avatar_url: DEFAULT_ROOM_META.avatarUrl,
       };
 
-      const { data: inserted, error: insertError } = await supabase
-        .from("chat_rooms")
-        .upsert(
-          {
-            ...fallbackRow,
-            updated_at: new Date().toISOString(),
-            updated_by: user.id,
-          },
-          { onConflict: "id" }
-        )
-        .select("id, name, subtitle, avatar_url, updated_at")
-        .single();
+      const { id: _roomId, ...fallbackData } = fallbackRow;
+      const { data: inserted, error: insertError } = await db.create(
+        "chat_rooms",
+        { ...fallbackData, updated_by: user.id },
+        { id: "global", permissions: [] },
+      );
 
-      if (insertError?.code === "42P01") {
+      if (insertError?.code === 404) {
         setIsRoomSettingsAvailable(false);
         setRoomMeta(DEFAULT_ROOM_META);
         return;
       }
 
-      if (insertError) throw insertError;
+      if (insertError) throw new Error(insertError.message);
 
       setRoomMeta(mapRoomRow(inserted || fallbackRow));
       setIsRoomSettingsAvailable(true);
@@ -425,23 +418,9 @@ export default function ChatRoom() {
   const uploadRoomAvatarFile = async (file: File) => {
     if (!user) throw new Error("User not authenticated");
 
-    const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const safeExtension = extension.replace(/[^a-z0-9]/g, "") || "jpg";
-    const randomPart = Math.random().toString(36).slice(2, 9);
-    const path = `${user.id}/rooms/${Date.now()}-${randomPart}.${safeExtension}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("chat-media")
-      .upload(path, file, {
-        upsert: false,
-        cacheControl: "3600",
-        contentType: file.type || undefined,
-      });
-
-    if (uploadError) throw uploadError;
-
-    const { data } = supabase.storage.from("chat-media").getPublicUrl(path);
-    return data.publicUrl;
+    const { data, error: uploadError } = await uploadImage(file, user.id, "room");
+    if (uploadError) throw new Error(uploadError.message);
+    return data;
   };
 
   useEffect(() => {
@@ -472,161 +451,110 @@ export default function ChatRoom() {
   useEffect(() => {
     if (!user) return;
 
-    const messageChannel = supabase
-      .channel("chatroom_global_changes")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "chat_messages" },
-        async (payload: any) => {
-          const incoming = payload.new as {
-            id: string;
-            author_id: string;
-            content: string;
-            created_at: string;
-            reply_to_id?: string | null;
-            edited_at?: string | null;
-          };
+    return subscribe<{
+      author_id: string;
+      content: string;
+      reply_to_id?: string | null;
+      edited_at?: string | null;
+    }>("chat_messages", async ({ type, row }) => {
+      if (type === "delete") {
+        setMessages((prev) => prev.filter((message) => message.id !== row.id));
+        return;
+      }
 
-          if (!incoming?.id) return;
+      if (type === "update") {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === row.id
+              ? {
+                  ...message,
+                  content: row.content,
+                  editedAt: row.edited_at ?? null,
+                  replyToId: row.reply_to_id ?? null,
+                  optimistic: false,
+                }
+              : message
+          )
+        );
+        return;
+      }
 
-          let authorName =
-            incoming.author_id === user.id
-              ? myDisplayName
-              : profileNameCacheRef.current[incoming.author_id] || "Student";
-          let authorAvatarUrl =
-            incoming.author_id === user.id
-              ? profile?.avatar_url || null
-              : profileAvatarCacheRef.current[incoming.author_id] || null;
+      const incoming = row;
 
-          if (!profileNameCacheRef.current[incoming.author_id] && incoming.author_id !== user.id) {
-            const { data: profileData } = await supabase
-              .from("profiles")
-              .select("name, avatar_url")
-              .eq("user_id", incoming.author_id)
-              .single();
+      if (!incoming?.id) return;
 
-            const resolved = profileData?.name?.trim();
-            if (resolved) {
-              authorName = resolved;
-              profileNameCacheRef.current[incoming.author_id] = resolved;
-            }
+      let authorName =
+        incoming.author_id === user.id
+          ? myDisplayName
+          : profileNameCacheRef.current[incoming.author_id] || "Student";
+      let authorAvatarUrl =
+        incoming.author_id === user.id
+          ? profile?.avatar_url || null
+          : profileAvatarCacheRef.current[incoming.author_id] || null;
 
-            if (profileData?.avatar_url) {
-              authorAvatarUrl = profileData.avatar_url;
-              profileAvatarCacheRef.current[incoming.author_id] = profileData.avatar_url;
-            }
-          }
+      if (!profileNameCacheRef.current[incoming.author_id] && incoming.author_id !== user.id) {
+        const profileData = (await loadProfiles([incoming.author_id])).get(incoming.author_id);
 
-          const incomingMessage: ChatMessage = {
-            id: incoming.id,
-            authorId: incoming.author_id,
-            content: incoming.content,
-            createdAt: incoming.created_at,
-            authorName,
-            authorAvatarUrl,
-            replyToId: incoming.reply_to_id ?? null,
-            editedAt: incoming.edited_at ?? null,
-          };
-
-          setMessages((prev) => {
-            const withoutMatchingOptimistic = prev.filter((message) => {
-              if (!message.optimistic) return true;
-
-              const isSameAuthor = message.authorId === incomingMessage.authorId;
-              const isSameContent = message.content === incomingMessage.content;
-              const isSameReplyTarget = message.replyToId === incomingMessage.replyToId;
-              const isCloseTimestamp =
-                Math.abs(
-                  new Date(message.createdAt).getTime() -
-                    new Date(incomingMessage.createdAt).getTime()
-                ) < 12000;
-
-              return !(isSameAuthor && isSameContent && isSameReplyTarget && isCloseTimestamp);
-            });
-
-            if (withoutMatchingOptimistic.some((message) => message.id === incomingMessage.id)) {
-              return withoutMatchingOptimistic;
-            }
-
-            return sortMessages(dedupeById([...withoutMatchingOptimistic, incomingMessage]));
-          });
-
-          if (isAtBottomRef.current) {
-            window.requestAnimationFrame(() => {
-              scrollToBottom("smooth");
-            });
-          }
+        const resolved = profileData?.name?.trim();
+        if (resolved) {
+          authorName = resolved;
+          profileNameCacheRef.current[incoming.author_id] = resolved;
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "chat_messages" },
-        (payload: any) => {
-          const updated = payload.new as {
-            id: string;
-            content: string;
-            edited_at: string | null;
-            reply_to_id: string | null;
-          };
 
-          if (!updated?.id) return;
-
-          setMessages((prev) =>
-            prev.map((message) =>
-              message.id === updated.id
-                ? {
-                    ...message,
-                    content: updated.content,
-                    editedAt: updated.edited_at,
-                    replyToId: updated.reply_to_id,
-                    optimistic: false,
-                  }
-                : message
-            )
-          );
+        if (profileData?.avatar_url) {
+          authorAvatarUrl = profileData.avatar_url;
+          profileAvatarCacheRef.current[incoming.author_id] = profileData.avatar_url;
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "chat_messages" },
-        (payload: any) => {
-          const deletedId = payload.old?.id as string | undefined;
-          if (!deletedId) return;
+      }
 
-          setMessages((prev) => prev.filter((message) => message.id !== deletedId));
+      const incomingMessage: ChatMessage = {
+        id: incoming.id,
+        authorId: incoming.author_id,
+        content: incoming.content,
+        createdAt: incoming.created_at,
+        authorName,
+        authorAvatarUrl,
+        replyToId: incoming.reply_to_id ?? null,
+        editedAt: incoming.edited_at ?? null,
+      };
+
+      setMessages((prev) => {
+        const withoutMatchingOptimistic = prev.filter((message) => {
+          if (!message.optimistic) return true;
+
+          const isSameAuthor = message.authorId === incomingMessage.authorId;
+          const isSameContent = message.content === incomingMessage.content;
+          const isSameReplyTarget = message.replyToId === incomingMessage.replyToId;
+          const isCloseTimestamp =
+            Math.abs(
+              new Date(message.createdAt).getTime() -
+                new Date(incomingMessage.createdAt).getTime()
+            ) < 12000;
+
+          return !(isSameAuthor && isSameContent && isSameReplyTarget && isCloseTimestamp);
+        });
+
+        if (withoutMatchingOptimistic.some((message) => message.id === incomingMessage.id)) {
+          return withoutMatchingOptimistic;
         }
-      )
-      .subscribe();
 
-    return () => {
-      messageChannel.unsubscribe();
-    };
+        return sortMessages(dedupeById([...withoutMatchingOptimistic, incomingMessage]));
+      });
+
+      if (isAtBottomRef.current) {
+        window.requestAnimationFrame(() => {
+          scrollToBottom("smooth");
+        });
+      }
+    });
   }, [user?.id, myDisplayName, profile?.avatar_url]);
 
   useEffect(() => {
     if (!user || !isRoomSettingsAvailable) return;
 
-    const roomChannel = supabase
-      .channel("chatroom_meta_changes")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "chat_rooms", filter: "id=eq.global" },
-        (payload: any) => {
-          setRoomMeta(mapRoomRow(payload.new));
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "chat_rooms", filter: "id=eq.global" },
-        (payload: any) => {
-          setRoomMeta(mapRoomRow(payload.new));
-        }
-      )
-      .subscribe();
-
-    return () => {
-      roomChannel.unsubscribe();
-    };
+    return subscribe("chat_rooms", ({ type, row }) => {
+      if (row.id === "global" && type !== "delete") setRoomMeta(mapRoomRow(row));
+    });
   }, [user?.id, isRoomSettingsAvailable]);
 
   const openRoomSettings = () => {
@@ -674,29 +602,23 @@ export default function ChatRoom() {
       }
 
       const payload = {
-        id: "global",
         name: nextRoomName,
         subtitle: nextRoomSubtitle,
         avatar_url: nextAvatarUrl,
-        updated_at: new Date().toISOString(),
         updated_by: user.id,
       };
 
-      const { data, error: saveError } = await supabase
-        .from("chat_rooms")
-        .upsert(payload, { onConflict: "id" })
-        .select("id, name, subtitle, avatar_url, updated_at")
-        .single();
+      const { data, error: saveError } = await db.upsert("chat_rooms", "global", payload, []);
 
-      if (saveError?.code === "42P01") {
+      if (saveError?.code === 404) {
         setIsRoomSettingsAvailable(false);
         toast.error("Chat settings are temporarily unavailable.");
         return;
       }
 
-      if (saveError) throw saveError;
+      if (saveError) throw new Error(saveError.message);
 
-      setRoomMeta(mapRoomRow(data || payload));
+      setRoomMeta(mapRoomRow(data || { id: "global", ...payload }));
       clearRoomAvatarSelection();
       setIsRoomSettingsOpen(false);
       toast.success("Chat settings updated.");
@@ -798,16 +720,12 @@ export default function ChatRoom() {
       setError(null);
 
       try {
-        const { error: updateError } = await supabase
-          .from("chat_messages")
-          .update({
-            content: trimmed,
-            edited_at: editedAt,
-          })
-          .eq("id", editingMessageId)
-          .eq("author_id", user.id);
+        const { error: updateError } = await db.update("chat_messages", editingMessageId, {
+          content: trimmed,
+          edited_at: editedAt,
+        });
 
-        if (updateError) throw updateError;
+        if (updateError) throw new Error(updateError.message);
         setEditingMessageId(null);
         toast.success("Message updated.");
       } catch (err: any) {
@@ -849,24 +767,25 @@ export default function ChatRoom() {
     });
 
     try {
-      const { data, error: insertError } = await supabase
-        .from("chat_messages")
-        .insert({
-          author_id: user.id,
-          content: trimmed,
-          reply_to_id: nextReplyToId,
-        })
-        .select("id, author_id, content, created_at, reply_to_id, edited_at")
-        .single();
+      const { data, error: insertError } = await db.create<{
+        author_id: string;
+        content: string;
+        reply_to_id: string | null;
+        edited_at: string | null;
+      }>(
+        "chat_messages",
+        { author_id: user.id, content: trimmed, reply_to_id: nextReplyToId },
+        { permissions: ownerOnly(user.id) },
+      );
 
-      if (insertError?.code === "42P01") {
+      if (insertError?.code === 404) {
         setIsChatAvailable(false);
         setError("Chat is temporarily unavailable right now.");
         setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
         return;
       }
 
-      if (insertError) throw insertError;
+      if (insertError) throw new Error(insertError.message);
 
       if (data) {
         const confirmed = toViewMessage(data, myDisplayName, false);
@@ -916,12 +835,9 @@ export default function ChatRoom() {
     }
 
     try {
-      const { error: deleteError } = await supabase
-        .from("chat_messages")
-        .delete()
-        .eq("id", message.id);
+      const { error: deleteError } = await db.remove("chat_messages", message.id);
 
-      if (deleteError) throw deleteError;
+      if (deleteError) throw new Error(deleteError.message);
       toast.success("Message deleted.");
     } catch (err: any) {
       console.error("Error deleting chat message:", err?.message || err);

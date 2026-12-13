@@ -1,4 +1,4 @@
-import type { Profile } from "@/context/SupabaseAuthContext";
+import type { Profile } from "@/context/AuthContext";
 
 const STORAGE_KEY = "block9-profile";
 

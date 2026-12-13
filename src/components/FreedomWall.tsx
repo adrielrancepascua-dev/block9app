@@ -2,15 +2,16 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useAuth } from "@/context/SupabaseAuthContext";
-import { supabase } from "@/utils/supabase";
+import { useAuth } from "@/context/AuthContext";
+import { db, ownerOnly, pairId, Query, subscribe } from "@/utils/appwrite";
+import { loadProfiles } from "@/utils/profiles";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 import { isMissingTable } from "@/utils/use-announcements";
 import { Check, Heart, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, X } from "lucide-react";
 
 interface ProfileData {
   name: string;
-  custom_bg_url?: string;
+  custom_bg_url?: string | null;
 }
 
 interface Post {
@@ -145,22 +146,22 @@ export default function FreedomWall() {
     }
 
     try {
-      const [{ count, error: countError }, { data: myVotes, error: myVotesError }] = await Promise.all([
-        supabase.from("freedom_wall_clear_votes").select("user_id", { count: "exact", head: true }),
-        supabase.from("freedom_wall_clear_votes").select("user_id").eq("user_id", user.id).limit(1),
+      const [countRes, mineRes] = await Promise.all([
+        db.count("freedom_wall_clear_votes"),
+        db.maybe("freedom_wall_clear_votes", user.id),
       ]);
 
-      if (countError?.code === "42P01" || myVotesError?.code === "42P01") {
+      if (isMissingTable(countRes.error)) {
         setIsVoteFeatureAvailable(false);
         return;
       }
 
-      if (countError) throw countError;
-      if (myVotesError) throw myVotesError;
+      if (countRes.error) throw new Error(countRes.error.message);
+      if (mineRes.error) throw new Error(mineRes.error.message);
 
       setIsVoteFeatureAvailable(true);
-      setClearVoteCount(count ?? 0);
-      setHasVotedToClear((myVotes?.length ?? 0) > 0);
+      setClearVoteCount(countRes.data);
+      setHasVotedToClear(Boolean(mineRes.data));
       setVoteError(null);
     } catch (err: unknown) {
       console.error("Error fetching clear votes:", err);
@@ -172,21 +173,24 @@ export default function FreedomWall() {
     try {
       if (showSpinner) setIsLoading(true);
       setError(null);
-      const { data, error: fetchError } = await supabase
-        .from("freedom_wall")
-        .select("*, profiles(name, custom_bg_url)")
-        .order("created_at", { ascending: false })
-        .limit(100);
+      const { data, error: fetchError } = await db.list<Omit<Post, "id" | "created_at" | "author_name">>("freedom_wall", [
+        Query.orderDesc("$createdAt"),
+        Query.limit(100),
+      ]);
 
-      if (fetchError) throw fetchError;
+      if (fetchError) throw new Error(fetchError.message);
 
+      const people = await loadProfiles(data.map((post) => post.author_id));
       const dragging = dragRef.current;
-      const postsWithAuthors = (data || []).map((post: Post & { profiles?: ProfileData }) => ({
+      const postsWithAuthors: Post[] = data.map((row) => {
+        const post = { ...row, profiles: people.get(row.author_id) ?? undefined };
+        return {
         ...post,
         author_name: post.profiles?.name || "Unknown User",
         x_pos: dragging?.id === post.id ? dragging.x : (post.x_pos ?? Math.floor(Math.random() * 60) + 20),
         y_pos: dragging?.id === post.id ? dragging.y : (post.y_pos ?? Math.floor(Math.random() * 60) + 20),
-      }));
+        };
+      });
 
       setPosts(postsWithAuthors);
     } catch (err: unknown) {
@@ -226,64 +230,44 @@ export default function FreedomWall() {
 
   useEffect(() => {
     if (!user) return;
-    const voteChannel = supabase
-      .channel("freedom_wall_clear_vote_changes")
-      .on("postgres_changes", { event: "*", schema: "public", table: "freedom_wall_clear_votes" }, () => {
-        fetchClearVotes();
-      })
-      .subscribe();
-    return () => {
-      voteChannel.unsubscribe();
-    };
+    return subscribe("freedom_wall_clear_votes", () => {
+      fetchClearVotes();
+    });
   }, [user]);
 
   useEffect(() => {
-    const channel = supabase
-      .channel("freedom_wall_changes")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "freedom_wall" }, async (payload) => {
-        const newPost = payload.new as Post;
-        const { data: profileData } = await supabase
-          .from("profiles")
-          .select("name, custom_bg_url")
-          .eq("user_id", newPost.author_id)
-          .single();
-
-        const postWithAuthor: Post = {
-          ...newPost,
-          author_name: profileData?.name || "Unknown User",
-          x_pos: newPost.x_pos ?? Math.floor(Math.random() * 60) + 20,
-          y_pos: newPost.y_pos ?? Math.floor(Math.random() * 60) + 20,
-          profiles: profileData || undefined,
-        };
-
-        setPosts((prev) => (prev.some((post) => post.id === newPost.id) ? prev : [postWithAuthor, ...prev]));
-      })
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "freedom_wall" }, (payload) => {
-        const oldId = (payload.old as { id?: string }).id;
-        setPosts((prev) => prev.filter((post) => post.id !== oldId));
-      })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "freedom_wall" }, (payload) => {
-        const updatedPost = payload.new as Post;
-        if (dragRef.current?.id === updatedPost.id) return;
+    return subscribe<Omit<Post, "id" | "created_at" | "author_name">>("freedom_wall", async ({ type, row }) => {
+      if (type === "delete") {
+        setPosts((prev) => prev.filter((post) => post.id !== row.id));
+        return;
+      }
+      if (type === "update") {
+        if (dragRef.current?.id === row.id) return;
         setPosts((prev) =>
           prev.map((post) =>
-            post.id === updatedPost.id
+            post.id === row.id
               ? {
                   ...post,
-                  x_pos: updatedPost.x_pos ?? post.x_pos,
-                  y_pos: updatedPost.y_pos ?? post.y_pos,
-                  content: updatedPost.content ?? post.content,
-                  is_anonymous: updatedPost.is_anonymous ?? post.is_anonymous,
+                  x_pos: row.x_pos ?? post.x_pos,
+                  y_pos: row.y_pos ?? post.y_pos,
+                  content: row.content ?? post.content,
+                  is_anonymous: row.is_anonymous ?? post.is_anonymous,
                 }
               : post
           )
         );
-      })
-      .subscribe();
-
-    return () => {
-      channel.unsubscribe();
-    };
+        return;
+      }
+      const author = (await loadProfiles([row.author_id])).get(row.author_id);
+      const postWithAuthor: Post = {
+        ...row,
+        author_name: author?.name || "Unknown User",
+        x_pos: row.x_pos ?? Math.floor(Math.random() * 60) + 20,
+        y_pos: row.y_pos ?? Math.floor(Math.random() * 60) + 20,
+        profiles: author ?? undefined,
+      };
+      setPosts((prev) => (prev.some((post) => post.id === row.id) ? prev : [postWithAuthor, ...prev]));
+    });
   }, []);
 
   // Hearts: who liked each note. Hidden until the reactions table exists.
@@ -295,10 +279,9 @@ export default function FreedomWall() {
 
   const fetchHearts = async (idsKey: string) => {
     if (!idsKey || !user) return;
-    const { data, error: heartsError } = await supabase
-      .from("freedom_wall_reactions")
-      .select("post_id, user_id")
-      .in("post_id", idsKey.split(","));
+    const { data, error: heartsError } = await db.listAll<{ post_id: string; user_id: string }>("freedom_wall_reactions", [
+      Query.equal("post_id", idsKey.split(",")),
+    ]);
     if (isMissingTable(heartsError)) {
       setHeartsAvailable(false);
       return;
@@ -319,16 +302,13 @@ export default function FreedomWall() {
   useEffect(() => {
     if (!user || !heartsAvailable) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel("freedom_wall_hearts")
-      .on("postgres_changes", { event: "*", schema: "public", table: "freedom_wall_reactions" }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => void fetchHearts(postIdsKey), 400);
-      })
-      .subscribe();
+    const stop = subscribe("freedom_wall_reactions", () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void fetchHearts(postIdsKey), 400);
+    });
     return () => {
       if (timer) clearTimeout(timer);
-      void channel.unsubscribe();
+      stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, heartsAvailable, postIdsKey]);
@@ -341,9 +321,10 @@ export default function FreedomWall() {
       ...current,
       [postId]: had ? (current[postId] ?? []).filter((id) => id !== user.id) : [...(current[postId] ?? []), user.id],
     }));
+    const rowId = await pairId(postId, user.id);
     const { error: heartError } = had
-      ? await supabase.from("freedom_wall_reactions").delete().eq("post_id", postId).eq("user_id", user.id)
-      : await supabase.from("freedom_wall_reactions").insert({ post_id: postId, user_id: user.id });
+      ? await db.remove("freedom_wall_reactions", rowId)
+      : await db.create("freedom_wall_reactions", { post_id: postId, user_id: user.id }, { id: rowId, permissions: ownerOnly(user.id) });
     if (heartError) setHearts(previous);
   };
 
@@ -380,21 +361,20 @@ export default function FreedomWall() {
     setComposerOpen(false);
 
     try {
-      const { data, error: insertError } = await supabase
-        .from("freedom_wall")
-        .insert({
+      const { data, error: insertError } = await db.create(
+        "freedom_wall",
+        {
           content: currentContent,
           author_id: user.id,
           is_anonymous: currentIsAnonymous,
           note_color: noteColor,
-          created_at: createdAt,
           x_pos: placedX,
           y_pos: placedY,
-        })
-        .select()
-        .single();
+        },
+        { permissions: ownerOnly(user.id) },
+      );
 
-      if (insertError) throw insertError;
+      if (insertError) throw new Error(insertError.message);
       if (data) {
         setPosts((prev) => prev.map((post) => (post.id === optimisticId ? { ...post, id: data.id } : post)));
       }
@@ -433,7 +413,7 @@ export default function FreedomWall() {
     const next = { x: Math.round(drag.x), y: Math.round(drag.y) };
     setPosts((prev) => prev.map((post) => (post.id === drag.id ? { ...post, x_pos: next.x, y_pos: next.y } : post)));
 
-    const { error: updateError } = await supabase.from("freedom_wall").update({ x_pos: next.x, y_pos: next.y }).eq("id", drag.id);
+    const { error: updateError } = await db.update("freedom_wall", drag.id, { x_pos: next.x, y_pos: next.y });
     if (updateError) {
       setPosts((prev) =>
         prev.map((post) => (post.id === drag.id ? { ...post, x_pos: drag.originX, y_pos: drag.originY } : post))
@@ -541,7 +521,7 @@ export default function FreedomWall() {
     const post = posts.find((item) => item.id === postId);
     const ownsNote = post?.author_id === user?.id;
     if (profile?.role !== "admin" && !ownsNote) return;
-    const { error: deleteError } = await supabase.from("freedom_wall").delete().eq("id", postId);
+    const { error: deleteError } = await db.remove("freedom_wall", postId);
     if (deleteError) {
       setError("Could not delete that note.");
       return;
@@ -555,14 +535,17 @@ export default function FreedomWall() {
     setIsVoting(true);
     setVoteError(null);
     try {
-      const { error: voteInsertError } = await supabase
-        .from("freedom_wall_clear_votes")
-        .upsert({ user_id: user.id, created_at: new Date().toISOString() }, { onConflict: "user_id" });
-      if (voteInsertError?.code === "42P01") {
+      const { error: voteInsertError } = await db.create(
+        "freedom_wall_clear_votes",
+        { user_id: user.id },
+        { id: user.id, permissions: ownerOnly(user.id) },
+      );
+      if (isMissingTable(voteInsertError)) {
         setIsVoteFeatureAvailable(false);
         return;
       }
-      if (voteInsertError) throw voteInsertError;
+      // 409 means this person already voted, which is what they wanted.
+      if (voteInsertError && voteInsertError.code !== 409) throw new Error(voteInsertError.message);
       await fetchClearVotes();
     } catch (err: unknown) {
       console.error("Error voting to clear wall:", err);
@@ -585,10 +568,12 @@ export default function FreedomWall() {
     try {
       const postIds = posts.map((post) => post.id).filter((id) => !id.startsWith("temp-"));
       if (postIds.length > 0) {
-        const { error: deletePostsError } = await supabase.from("freedom_wall").delete().in("id", postIds);
-        if (deletePostsError) throw deletePostsError;
+        const results = await Promise.all(postIds.map((id) => db.remove("freedom_wall", id)));
+        const deletePostsError = results.find((result) => result.error)?.error;
+        if (deletePostsError) throw new Error(deletePostsError.message);
       }
-      await supabase.from("freedom_wall_clear_votes").delete().not("user_id", "is", null);
+      const votes = await db.listAll("freedom_wall_clear_votes");
+      await Promise.all((votes.data ?? []).map((vote) => db.remove("freedom_wall_clear_votes", vote.id)));
       setPosts([]);
       setClearVoteCount(0);
       setHasVotedToClear(false);

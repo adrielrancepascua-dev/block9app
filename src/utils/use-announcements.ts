@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/utils/supabase";
+import { db, Query, subscribe } from "@/utils/appwrite";
+import { loadProfiles } from "@/utils/profiles";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 
 export interface Announcement {
@@ -15,9 +16,11 @@ export interface Announcement {
 
 const DISMISSED_KEY = "block9-dismissed-announcements";
 
-/** True when the table isn't there yet (migration not run), so the feature hides itself. */
-export const isMissingTable = (error: { code?: string; message?: string } | null) =>
-  Boolean(error && (error.code === "42P01" || error.code === "PGRST205" || /could not find the table/i.test(error.message ?? "")));
+/** True when the table isn't there, so the feature hides itself instead of erroring. */
+export const isMissingTable = (error: { code?: number; type?: string } | null) =>
+  Boolean(error && (error.code === 404 || error.type === "table_not_found"));
+
+type AnnouncementRow = { body: string; author_id: string; expires_at: string | null };
 
 function readDismissed(): string[] {
   try {
@@ -35,30 +38,27 @@ export function useAnnouncements(userId: string | undefined) {
 
   const refresh = useCallback(async () => {
     if (!userId) return;
-    const { data, error } = await supabase
-      .from("announcements")
-      .select("id, body, author_id, created_at, expires_at, profiles(name)")
-      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
-      .order("created_at", { ascending: false })
-      .limit(3);
+    const { data, error } = await db.list<AnnouncementRow>("announcements", [
+      Query.or([Query.isNull("expires_at"), Query.greaterThan("expires_at", new Date().toISOString())]),
+      Query.orderDesc("$createdAt"),
+      Query.limit(3),
+    ]);
     if (isMissingTable(error)) {
       setAvailable(false);
       return;
     }
     if (error) return;
     setAvailable(true);
+    const people = await loadProfiles(data.map((row) => row.author_id));
     setItems(
-      (data ?? []).map((row) => {
-        const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
-        return {
-          id: row.id,
-          body: row.body,
-          authorId: row.author_id,
-          authorName: (profile as { name?: string } | null)?.name?.trim() || "Class rep",
-          createdAt: row.created_at,
-          expiresAt: row.expires_at,
-        };
-      })
+      data.map((row) => ({
+        id: row.id,
+        body: row.body,
+        authorId: row.author_id,
+        authorName: people.get(row.author_id)?.name?.trim() || "Class rep",
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      })),
     );
   }, [userId]);
 
@@ -71,19 +71,13 @@ export function useAnnouncements(userId: string | undefined) {
 
   useEffect(() => {
     if (!userId || !available) return;
-    const channel = supabase
-      .channel("today_announcements")
-      .on("postgres_changes", { event: "*", schema: "public", table: "announcements" }, () => void refresh())
-      .subscribe();
-    return () => {
-      void channel.unsubscribe();
-    };
+    return subscribe("announcements", () => void refresh());
   }, [userId, available, refresh]);
 
   const post = useCallback(
     async (body: string, expiresAt: string | null) => {
       if (!userId) return false;
-      const { error } = await supabase.from("announcements").insert({ body: body.trim(), author_id: userId, expires_at: expiresAt });
+      const { error } = await db.create("announcements", { body: body.trim(), author_id: userId, expires_at: expiresAt });
       if (error) return false;
       await refresh();
       return true;
@@ -93,7 +87,7 @@ export function useAnnouncements(userId: string | undefined) {
 
   const remove = useCallback(async (id: string) => {
     setItems((current) => current.filter((item) => item.id !== id));
-    const { error } = await supabase.from("announcements").delete().eq("id", id);
+    const { error } = await db.remove("announcements", id);
     return !error;
   }, []);
 

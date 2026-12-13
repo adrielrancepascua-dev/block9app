@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { useTheme, type ThemeChoice } from "@/context/ThemeContext";
 import { CLASS_PHOTO } from "@/utils/brand";
 import ProfileLayout from "@/components/ProfileLayout";
-import { supabase } from "@/utils/supabase";
+import { db, uploadImage } from "@/utils/appwrite";
+import { rememberProfile } from "@/utils/profiles";
 import { toast } from "sonner";
 import { Camera, ImageIcon, Loader2, LogOut, Moon, Sun, SunMoon, Trash2, UserRound } from "lucide-react";
 import AppLoading from "@/components/AppLoading";
@@ -59,25 +60,9 @@ export default function SettingsPage() {
   const uploadMediaFile = async (file: File, folder: "avatars" | "backgrounds") => {
     if (!user) throw new Error("User not authenticated");
 
-    const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const safeExtension = extension.replace(/[^a-z0-9]/g, "") || "jpg";
-    const randomPart = Math.random().toString(36).slice(2, 9);
-    const path = `${user.id}/${folder}/${Date.now()}-${randomPart}.${safeExtension}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("profile-media")
-      .upload(path, file, {
-        upsert: false,
-        cacheControl: "3600",
-        contentType: file.type || undefined,
-      });
-
-    if (uploadError) {
-      throw uploadError;
-    }
-
-    const { data } = supabase.storage.from("profile-media").getPublicUrl(path);
-    return data.publicUrl;
+    const { data, error } = await uploadImage(file, user.id, folder === "avatars" ? "avatar" : "bg");
+    if (error) throw new Error(error.message);
+    return data;
   };
 
   const onAvatarFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -153,29 +138,12 @@ export default function SettingsPage() {
         custom_bg_url: nextBackgroundUrl,
       };
 
-      let avatarColumnMissing = false;
-
-      const { error: primaryError } = await supabase
-        .from("profiles")
-        .update({
-          ...baseUpdates,
-          avatar_url: nextAvatarUrl,
-        })
-        .eq("user_id", user.id);
-
-      if (primaryError?.code === "42703") {
-        avatarColumnMissing = true;
-        const { error: fallbackError } = await supabase
-          .from("profiles")
-          .update(baseUpdates)
-          .eq("user_id", user.id);
-
-        if (fallbackError) {
-          throw fallbackError;
-        }
-      } else if (primaryError) {
-        throw primaryError;
-      }
+      const { error: saveError } = await db.update("profiles", user.id, {
+        ...baseUpdates,
+        avatar_url: nextAvatarUrl,
+      });
+      if (saveError) throw new Error(saveError.message);
+      rememberProfile(user.id, { ...baseUpdates, avatar_url: nextAvatarUrl ?? null });
 
       setAvatarUrl(nextAvatarUrl || "");
       setCustomBgUrl(nextBackgroundUrl || "");
@@ -184,11 +152,7 @@ export default function SettingsPage() {
       clearBackgroundSelection();
       void refreshProfile();
 
-      if (avatarColumnMissing) {
-        toast.success("Settings saved. Profile photo is temporarily unavailable.");
-      } else {
-        toast.success("Saved.");
-      }
+      toast.success("Saved.");
     } catch (err: any) {
       console.error("Error saving settings:", err.message);
       if (/bucket|storage|not found/i.test(err?.message || "")) {

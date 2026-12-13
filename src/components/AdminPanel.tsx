@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { supabase } from "@/utils/supabase";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { db } from "@/utils/appwrite";
+import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { Loader2, X } from "lucide-react";
 
@@ -271,15 +271,12 @@ export default function AdminPanel({
 
     const duration = firstEnd ? firstEnd.getTime() - firstStart.getTime() : null;
     if (schedule) {
-      const { error: updateError } = await supabase
-        .from("schedules")
-        .update({
-          subject: subject.trim(),
-          room: room.trim(),
-          start_time: firstStart.toISOString(),
-          end_time: firstEnd ? firstEnd.toISOString() : null,
-        })
-        .eq("id", schedule.id);
+      const { error: updateError } = await db.update("schedules", schedule.id, {
+        subject: subject.trim(),
+        room: room.trim(),
+        start_time: firstStart.toISOString(),
+        end_time: firstEnd ? firstEnd.toISOString() : null,
+      });
       setIsSubmitting(false);
       if (updateError) {
         setError(updateError.message);
@@ -303,7 +300,8 @@ export default function AdminPanel({
       };
     });
 
-    const { error: insertError } = await supabase.from("schedules").insert(rows);
+    const results = await Promise.all(rows.map((row) => db.create("schedules", row)));
+    const insertError = results.find((result) => result.error)?.error ?? null;
     setIsSubmitting(false);
 
     if (insertError) {

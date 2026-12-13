@@ -34,9 +34,6 @@ yarn-error.log*
 .env*
 !.env.example
 
-# supabase local link state
-supabase/.temp/
-supabase/.branches/
 
 # vercel
 .vercel

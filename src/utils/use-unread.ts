@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { supabase } from "@/utils/supabase";
+import { db, Query, subscribe } from "@/utils/appwrite";
 import { getLastSeen, markSeen, onSeen } from "@/utils/last-seen";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 
@@ -19,20 +19,16 @@ export function useUnread(userId: string | undefined) {
 
   const refresh = useCallback(async () => {
     if (!userId) return;
+    const since = (area: "chat" | "wall") => [
+      Query.greaterThan("$createdAt", getLastSeen(area)),
+      Query.notEqual("author_id", userId),
+    ];
     const [chatRes, wallRes] = await Promise.all([
-      supabase
-        .from("chat_messages")
-        .select("id", { count: "exact", head: true })
-        .gt("created_at", getLastSeen("chat"))
-        .neq("author_id", userId),
-      supabase
-        .from("freedom_wall")
-        .select("id", { count: "exact", head: true })
-        .gt("created_at", getLastSeen("wall"))
-        .neq("author_id", userId),
+      db.count("chat_messages", since("chat")),
+      db.count("freedom_wall", since("wall")),
     ]);
-    if (!chatRes.error) setChat(chatRes.count ?? 0);
-    if (!wallRes.error) setWall(wallRes.count ?? 0);
+    if (chatRes.data !== null) setChat(chatRes.data);
+    if (wallRes.data !== null) setWall(wallRes.data);
   }, [userId]);
 
   // Being on the wall means you've seen it. Chat marks itself, so it can show where you left off first.
@@ -51,24 +47,16 @@ export function useUnread(userId: string | undefined) {
 
   useEffect(() => {
     if (!userId) return;
-    const channel = supabase
-      .channel("nav_unread")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, (payload) => {
-        const row = payload.new as { author_id?: string };
-        if (row.author_id === userId) return;
+    return subscribe<{ author_id?: string }>(["chat_messages", "freedom_wall"], ({ type, table, row }) => {
+      if (type !== "create" || row.author_id === userId) return;
+      if (table === "chat_messages") {
         if (window.location.pathname.startsWith("/chat")) markSeen("chat");
         else setChat((count) => count + 1);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "freedom_wall" }, (payload) => {
-        const row = payload.new as { author_id?: string };
-        if (row.author_id === userId) return;
+      } else {
         if (window.location.pathname.startsWith("/freedom-wall")) markSeen("wall");
         else setWall((count) => count + 1);
-      })
-      .subscribe();
-    return () => {
-      void channel.unsubscribe();
-    };
+      }
+    });
   }, [userId]);
 
   return { chat: onChat ? 0 : chat, wall: onWall ? 0 : wall };

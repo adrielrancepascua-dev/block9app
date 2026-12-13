@@ -3,8 +3,8 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ChevronDown, Smartphone } from "lucide-react";
-import { useAuth } from "@/context/SupabaseAuthContext";
-import { AuthDivider, AuthError, AuthField, AuthScreen, GoogleButton, PrimaryButton } from "@/components/auth-ui";
+import { useAuth } from "@/context/AuthContext";
+import { AuthDivider, AuthError, AuthField, AuthScreen, GoogleButton, PrimaryButton, readableAuthError } from "@/components/auth-ui";
 import { useInstallState } from "@/components/InstallPrompt";
 
 const METHOD_KEY = "block9-login-method";
@@ -17,15 +17,15 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<"email" | "google" | "signup" | null>(null);
+  const [pending, setPending] = useState<"email" | "google" | null>(null);
   const [emailOpened, setShowEmail] = useState(false);
   // Open the email form straight away for people who signed in with it last time.
   const lastMethod = useSyncExternalStore(noSubscribe, readLastMethod, () => null);
   const showEmail = emailOpened || lastMethod === "email";
 
-  const startGoogle = async (nextPath: string, mode: "google" | "signup") => {
+  const startGoogle = async (nextPath: string) => {
     setError("");
-    setPending(mode);
+    setPending("google");
     localStorage.setItem(METHOD_KEY, "google");
     try {
       await signInWithGoogle(nextPath);
@@ -52,7 +52,7 @@ export default function LoginPage() {
     <AuthScreen subtitle="Class schedule, freedom wall and chat for the block.">
       {error ? <AuthError>{error}</AuthError> : null}
 
-      <GoogleButton label="Continue with Google" pending={pending === "google"} onClick={() => void startGoogle("/", "google")} />
+      <GoogleButton label="Continue with Google" pending={pending === "google"} onClick={() => void startGoogle("/")} />
 
       {showEmail ? (
         <>
@@ -97,14 +97,9 @@ export default function LoginPage() {
 
       <p className="mt-6 text-center text-sm text-white/75">
         New here?{" "}
-        <button
-          type="button"
-          onClick={() => void startGoogle("/welcome", "signup")}
-          disabled={pending !== null}
-          className="font-semibold text-white underline decoration-white/40 underline-offset-4 disabled:opacity-70"
-        >
-          {pending === "signup" ? "Opening Google" : "Create an account"}
-        </button>
+        <Link href="/register" className="font-semibold text-white underline decoration-white/40 underline-offset-4">
+          Create an account
+        </Link>
       </p>
 
       {install.ready && !install.standalone ? (
@@ -118,18 +113,4 @@ export default function LoginPage() {
       ) : null}
     </AuthScreen>
   );
-}
-
-function readableAuthError(err: unknown) {
-  const message = err instanceof Error ? err.message : "Could not sign in.";
-  if (/provider is not enabled|unsupported provider/i.test(message)) {
-    return "Google sign-in is not turned on for this project yet.";
-  }
-  if (message === "Failed to fetch") {
-    return "Could not reach Block 9. Check your connection and try again.";
-  }
-  if (/invalid login credentials/i.test(message)) {
-    return "That email and password do not match.";
-  }
-  return message;
 }

@@ -1,4 +1,4 @@
-const CACHE = "block9-v1";
+const CACHE = "block9-v2";
 
 self.addEventListener("install", () => {
   // Stay waiting until the page asks this version to take over.

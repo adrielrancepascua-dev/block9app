@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase } from "@/utils/supabase";
+import { db, ownerOnly, pairId, Query, subscribe } from "@/utils/appwrite";
+import { loadProfiles } from "@/utils/profiles";
 
 export type AttendanceStatus = "going" | "late" | "absent";
 
@@ -12,12 +13,7 @@ export interface Attendee {
   avatarUrl: string | null;
 }
 
-type Row = {
-  schedule_id: string;
-  user_id: string;
-  status: AttendanceStatus;
-  profiles: { name?: string; avatar_url?: string | null } | { name?: string; avatar_url?: string | null }[] | null;
-};
+type AttendanceRow = { schedule_id: string; user_id: string; status: AttendanceStatus };
 
 /** Who's going to each class in `scheduleIds`, plus a one-tap way to set your own status. */
 export function useAttendance(scheduleIds: string[], userId: string | undefined) {
@@ -27,14 +23,15 @@ export function useAttendance(scheduleIds: string[], userId: string | undefined)
   const refresh = useCallback(async () => {
     const ids = key ? key.split(",") : [];
     if (!ids.length || !userId) return;
-    const { data, error } = await supabase
-      .from("attendance")
-      .select("schedule_id, user_id, status, profiles(name, avatar_url)")
-      .in("schedule_id", ids);
+    const { data, error } = await db.list<AttendanceRow>("attendance", [
+      Query.equal("schedule_id", ids),
+      Query.limit(500),
+    ]);
     if (error) return;
+    const people = await loadProfiles(data.map((row) => row.user_id));
     const next: Record<string, Attendee[]> = {};
-    for (const row of (data ?? []) as Row[]) {
-      const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+    for (const row of data) {
+      const profile = people.get(row.user_id);
       (next[row.schedule_id] ??= []).push({
         userId: row.user_id,
         status: row.status,
@@ -53,16 +50,13 @@ export function useAttendance(scheduleIds: string[], userId: string | undefined)
   useEffect(() => {
     if (!userId) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel("today_attendance")
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance" }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => void refresh(), 400);
-      })
-      .subscribe();
+    const stop = subscribe("attendance", () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 400);
+    });
     return () => {
       if (timer) clearTimeout(timer);
-      void channel.unsubscribe();
+      stop();
     };
   }, [userId, refresh]);
 
@@ -74,9 +68,12 @@ export function useAttendance(scheduleIds: string[], userId: string | undefined)
         const others = (current[scheduleId] ?? []).filter((item) => item.userId !== userId);
         return { ...current, [scheduleId]: [...others, { userId, status, name: me.name, avatarUrl: me.avatarUrl }] };
       });
-      const { error } = await supabase
-        .from("attendance")
-        .upsert({ user_id: userId, schedule_id: scheduleId, status }, { onConflict: "user_id,schedule_id" });
+      const { error } = await db.upsert(
+        "attendance",
+        await pairId(userId, scheduleId),
+        { user_id: userId, schedule_id: scheduleId, status },
+        ownerOnly(userId),
+      );
       if (error) {
         setByClass(previous);
         return false;

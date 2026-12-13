@@ -23,15 +23,20 @@ button when the link was opened inside Messenger or Facebook (those browsers can
 The in-app install banner shows only on the home screen, only when it can actually help, and closing it hides it
 for 30 days on that device. Settings → The app always has Install and Share with classmates.
 
-## Supabase
+## Appwrite
 
-This repo is linked to the hosted **BLOCK9** project (`hellbzfjmfkrssdsdmrr`, Seoul).
+The backend is the Appwrite Cloud project `6b1e2431000548947da0` (Singapore). Its endpoint and project id live in
+`src/utils/appwrite-config.ts`; they are public and safe in the browser.
 
-Public URL and anon key live in `src/utils/linked-supabase.ts`. The app uses that project even if an older `NEXT_PUBLIC_SUPABASE_URL` is still set on the host. Google sign-in needs the Google provider enabled in Supabase, with the callback `https://hellbzfjmfkrssdsdmrr.supabase.co/auth/v1/callback`.
+Database `block9` has these tables: `profiles` (row id = user id), `schedules`, `attendance`, `freedom_wall`,
+`freedom_wall_reactions`, `freedom_wall_clear_votes`, `chat_messages`, `chat_rooms` (one row, `global`) and
+`announcements`. Uploads go to the `profile-media` bucket (the free plan allows one bucket).
 
-People sign up with Google, then choose any display name. The first account created becomes the section admin. Everyone after that is a student.
+Admins are accounts with the `admin` label (Appwrite console → Auth → the user → Labels). Only admins can add classes,
+post announcements, clear the wall or delete other people's notes and messages. Labels can't be set from the app.
 
-Schema lives in `supabase/migrations`. `20260411_initial_schema.sql` is the base for a fresh project. Later files add chat, storage, and freedom-wall rules.
+Sign-up asks for the class code in `SECTION_SECRET_CODE` (default `BLOCK9_2026`). Google sign-in needs the Google
+provider turned on in Appwrite (Auth → Settings → Google).
 
 ## Getting Started
 

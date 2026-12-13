@@ -154,3 +154,28 @@ function GoogleMark() {
     </svg>
   );
 }
+
+/** Turn Appwrite and network errors into something a classmate can act on. */
+export function readableAuthError(err: unknown) {
+  const message = err instanceof Error ? err.message : "Could not sign in.";
+  const type = (err as { type?: string } | null)?.type ?? "";
+  if (/provider.*(disabled|not enabled)|unsupported provider/i.test(message) || type === "project_provider_disabled") {
+    return "Google sign-in isn't turned on yet. Use your email for now.";
+  }
+  if (message === "Failed to fetch" || /network/i.test(message)) {
+    return "Could not reach Block 9. Check your connection and try again.";
+  }
+  if (type === "user_invalid_credentials" || /invalid credentials/i.test(message)) {
+    return "That email and password do not match.";
+  }
+  if (type === "user_already_exists" || /already exists/i.test(message)) {
+    return "That email already has an account. Sign in instead.";
+  }
+  if (type === "general_rate_limit_exceeded" || /rate limit/i.test(message)) {
+    return "Too many tries. Wait a minute and try again.";
+  }
+  if (/password/i.test(message) && /8/.test(message)) {
+    return "Use a password with at least 8 characters.";
+  }
+  return message;
+}

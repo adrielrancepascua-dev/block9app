@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { AuthError, AuthField, AuthScreen, PrimaryButton } from "@/components/auth-ui";
 import AppLoading from "@/components/AppLoading";
 

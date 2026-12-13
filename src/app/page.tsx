@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ChevronDown, Megaphone, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import AdminPanel from "@/components/AdminPanel";
 import AppLoading from "@/components/AppLoading";
 import ChromeTint from "@/components/ChromeTint";
@@ -17,7 +17,7 @@ import Timeline from "@/components/today/Timeline";
 import WeekStrip from "@/components/today/WeekStrip";
 import { CLASS_PHOTO } from "@/utils/brand";
 import { readCachedSchedules, writeCachedSchedules, type Schedule } from "@/utils/schedule-cache";
-import { supabase } from "@/utils/supabase";
+import { db, Query } from "@/utils/appwrite";
 import { classEnd, formatTime, fromDateKey, greeting, relativeDay, toDateKey } from "@/utils/time";
 import { useAnnouncements } from "@/utils/use-announcements";
 import { useAttendance, type AttendanceStatus } from "@/utils/use-attendance";
@@ -85,16 +85,13 @@ export default function Today() {
   }, [user, loading, router]);
 
   const fetchSchedules = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("schedules")
-      .select("id, subject, room, start_time, end_time")
-      .order("start_time", { ascending: true });
+    const { data, error } = await db.listAll<Omit<Schedule, "id">>("schedules", [Query.orderAsc("start_time")]);
     if (error) {
       console.error("Error fetching schedules:", error.message);
       setFetchError(true);
       return;
     }
-    const next = data || [];
+    const next: Schedule[] = data.map(({ id, subject, room, start_time, end_time }) => ({ id, subject, room, start_time, end_time }));
     setSchedules(next);
     writeCachedSchedules(next);
     setHasData(true);
@@ -152,7 +149,7 @@ export default function Today() {
   const closeComposer = () => setComposer({ open: false, schedule: null });
 
   const removeSchedule = async (id: string) => {
-    const { error } = await supabase.from("schedules").delete().eq("id", id);
+    const { error } = await db.remove("schedules", id);
     if (error) {
       toast.error("Couldn't delete that class.");
       return;

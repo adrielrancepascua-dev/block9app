@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import ChatRoom from "@/components/ChatRoom";
 import AppLoading from "@/components/AppLoading";
 import ProfileLayout from "@/components/ProfileLayout";

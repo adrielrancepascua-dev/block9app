@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { resolveSupabasePublic } from "@/utils/linked-supabase";
+import { Client, Query, TablesDB } from "node-appwrite";
+import { APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, DATABASE_ID } from "@/utils/appwrite-config";
 
 interface WidgetScheduleRow {
   id: string;
   subject: string;
   room: string | null;
   start_time: string;
-  end_time: string;
+  end_time: string | null;
 }
 
 const MANILA_OFFSET_MINUTES = 8 * 60;
@@ -48,17 +48,7 @@ const getManilaDayRange = () => {
 };
 
 export async function GET(request: Request) {
-  const { url: supabaseUrl, anonKey: supabaseKey } = resolveSupabasePublic();
   const requiredWidgetKey = process.env.WIDGET_API_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    return NextResponse.json(
-      {
-        message: "Widget endpoint is not configured on the server.",
-      },
-      { status: 500 }
-    );
-  }
 
   if (requiredWidgetKey) {
     const url = new URL(request.url);
@@ -70,32 +60,30 @@ export async function GET(request: Request) {
   }
 
   try {
-    const adminClient = createClient(supabaseUrl, supabaseKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
+    // Schedules are readable without signing in, so no API key is needed here.
+    const tables = new TablesDB(new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT_ID));
 
     const { dateLabel, startIso, endExclusiveIso } = getManilaDayRange();
 
-    const { data, error } = await adminClient
-      .from("schedules")
-      .select("id, subject, room, start_time, end_time")
-      .gte("start_time", startIso)
-      .lt("start_time", endExclusiveIso)
-      .order("start_time", { ascending: true });
+    const { rows } = await tables.listRows({
+      databaseId: DATABASE_ID,
+      tableId: "schedules",
+      queries: [
+        Query.greaterThanEqual("start_time", startIso),
+        Query.lessThan("start_time", endExclusiveIso),
+        Query.orderAsc("start_time"),
+        Query.limit(50),
+      ],
+    });
 
-    if (error) throw error;
-
-    const schedules = ((data || []) as WidgetScheduleRow[]).map((item) => ({
-      id: item.id,
+    const schedules = (rows as unknown as (WidgetScheduleRow & { $id: string })[]).map((item) => ({
+      id: item.$id,
       subject: item.subject,
       room: item.room,
       start_time: item.start_time,
       end_time: item.end_time,
       start_label: formatClock(item.start_time),
-      end_label: formatClock(item.end_time),
+      end_label: item.end_time ? formatClock(item.end_time) : null,
     }));
 
     return NextResponse.json(
@@ -112,8 +100,8 @@ export async function GET(request: Request) {
         },
       }
     );
-  } catch (err: any) {
-    console.error("Widget schedule fetch failed:", err?.message || err);
+  } catch (err: unknown) {
+    console.error("Widget schedule fetch failed:", err instanceof Error ? err.message : err);
     return NextResponse.json({ message: "Could not load today's schedule right now." }, { status: 500 });
   }
 }

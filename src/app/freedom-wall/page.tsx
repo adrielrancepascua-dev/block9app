@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/SupabaseAuthContext";
+import { useAuth } from "@/context/AuthContext";
 import FreedomWall from "@/components/FreedomWall";
 import AppLoading from "@/components/AppLoading";
 import ChromeTint from "@/components/ChromeTint";
