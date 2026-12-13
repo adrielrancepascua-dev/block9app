@@ -4,5 +4,5 @@ export const APPWRITE_PROJECT_ID = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID |
 export const DATABASE_ID = "block9";
 // The free plan allows one bucket, so every upload lives here, told apart by file id prefix.
 export const MEDIA_BUCKET = "profile-media";
-// Turn on once the Google provider is enabled in Appwrite (Auth → Settings → Google).
-export const GOOGLE_SIGN_IN_ENABLED = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN === "on";
+// Google is enabled in Appwrite (Auth → Social providers → Google). Set NEXT_PUBLIC_GOOGLE_SIGN_IN=off to hide it.
+export const GOOGLE_SIGN_IN_ENABLED = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN !== "off";
