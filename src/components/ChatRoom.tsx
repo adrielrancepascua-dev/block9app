@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/SupabaseAuthContext";
 import { supabase } from "@/utils/supabase";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
+import { getLastSeen, markSeen } from "@/utils/last-seen";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import {
@@ -151,6 +152,8 @@ export default function ChatRoom() {
   const { user, profile } = useAuth();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Where you left off, read once before this visit marks everything seen.
+  const [seenBefore] = useState(() => (typeof window === "undefined" ? null : getLastSeen("chat")));
   const [draft, setDraft] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -203,12 +206,24 @@ export default function ChatRoom() {
   const roomAvatarForDisplay = roomMeta.avatarUrl || null;
   const roomAvatarForEditor = roomAvatarPreviewUrl || roomAvatarUrlDraft.trim() || roomMeta.avatarUrl || "";
 
+  const firstUnreadId = useMemo(() => {
+    if (!seenBefore) return null;
+    const since = new Date(seenBefore).getTime();
+    return messages.find((m) => m.authorId !== user?.id && new Date(m.createdAt).getTime() > since)?.id ?? null;
+  }, [messages, seenBefore, user?.id]);
+
   const replyToMessage = replyToMessageId ? messageMap.get(replyToMessageId) || null : null;
   const editingMessage = editingMessageId ? messageMap.get(editingMessageId) || null : null;
 
   useEffect(() => {
     isAtBottomRef.current = isAtBottom;
   }, [isAtBottom]);
+
+  // Mark chat as read while it's open, and once more on the way out.
+  useEffect(() => {
+    markSeen("chat");
+    return () => markSeen("chat");
+  }, [messages.length]);
 
   // Grow the composer with its text, up to its max height.
   useEffect(() => {
@@ -926,7 +941,7 @@ export default function ChatRoom() {
 
   return (
     <div className="flex h-full min-h-0 justify-center">
-      <section className="relative flex h-full min-h-0 w-full max-w-3xl flex-col overflow-hidden rounded-t-[1.75rem] border border-b-0 border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] shadow-[0_-16px_40px_rgba(7,17,31,0.2)] backdrop-blur-xl md:rounded-[1.6rem] md:border-b">
+      <section className="relative flex h-full min-h-0 w-full max-w-3xl flex-col overflow-hidden border-[var(--line)] bg-[var(--surface)] md:rounded-[1.6rem] md:border md:shadow-[var(--shadow-card)]">
         <header className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent)] text-sm font-semibold text-white">
@@ -1019,6 +1034,13 @@ export default function ChatRoom() {
                               <span className="h-px flex-1 bg-[var(--line)]" />
                               {formatDayLabel(message.createdAt)}
                               <span className="h-px flex-1 bg-[var(--line)]" />
+                            </div>
+                          )}
+                          {message.id === firstUnreadId && (
+                            <div className="my-3 flex items-center gap-3 text-[11px] font-bold tracking-wide text-[#e5484d] uppercase" role="separator">
+                              <span className="h-px flex-1 bg-[#e5484d]/40" />
+                              New messages
+                              <span className="h-px flex-1 bg-[#e5484d]/40" />
                             </div>
                           )}
 

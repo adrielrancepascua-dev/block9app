@@ -8,12 +8,12 @@ import { CLASS_PHOTO } from "@/utils/brand";
 import ProfileLayout from "@/components/ProfileLayout";
 import { supabase } from "@/utils/supabase";
 import { toast } from "sonner";
-import { ImageIcon, Save, Upload, UserRound, X } from "lucide-react";
+import { Camera, ImageIcon, Loader2, LogOut, Moon, Sun, SunMoon, Trash2, UserRound } from "lucide-react";
 import AppLoading from "@/components/AppLoading";
 import InstallCard from "@/components/InstallCard";
 
 export default function SettingsPage() {
-  const { user, profile, loading, signOut } = useAuth();
+  const { user, profile, loading, signOut, refreshProfile } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
 
@@ -25,7 +25,6 @@ export default function SettingsPage() {
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
   const [backgroundPreviewUrl, setBackgroundPreviewUrl] = useState<string | null>(null);
-  const [showPreview, setShowPreview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -183,12 +182,12 @@ export default function SettingsPage() {
       setRemoveAvatar(false);
       clearAvatarSelection();
       clearBackgroundSelection();
-      setShowPreview(false);
+      void refreshProfile();
 
       if (avatarColumnMissing) {
         toast.success("Settings saved. Profile photo is temporarily unavailable.");
       } else {
-        toast.success("Settings saved successfully!");
+        toast.success("Saved.");
       }
     } catch (err: any) {
       console.error("Error saving settings:", err.message);
@@ -206,8 +205,6 @@ export default function SettingsPage() {
     ? ""
     : avatarPreviewUrl || avatarUrl || "";
 
-  const resolvedBackgroundPreview = backgroundPreviewUrl || customBgUrl.trim();
-  const layoutPreviewBackground = showPreview && resolvedBackgroundPreview ? resolvedBackgroundPreview : undefined;
 
   if (loading) {
     return (
@@ -216,132 +213,185 @@ export default function SettingsPage() {
   }
 
   const backgroundPreview = backgroundPreviewUrl || (customBgUrl.trim().startsWith("http") ? customBgUrl : CLASS_PHOTO);
-  const themeOptions: { id: ThemeChoice; label: string }[] = [
-    { id: "light", label: "Light" },
-    { id: "dark", label: "Dark" },
-    { id: "system", label: "Auto" },
+  const themeOptions: { id: ThemeChoice; label: string; icon: typeof Sun }[] = [
+    { id: "light", label: "Light", icon: Sun },
+    { id: "dark", label: "Dark", icon: Moon },
+    { id: "system", label: "Auto", icon: SunMoon },
   ];
 
-  return (
-    <ProfileLayout customBgUrl={layoutPreviewBackground}>
-      <div className="mx-auto w-full max-w-2xl space-y-5">
-        <header className="mb-2">
-          <h1 className="text-[1.85rem] font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">Settings</h1>
-          <p className="mt-2 max-w-xl text-base leading-relaxed text-[var(--muted)]">
-            Your name, your photo, and how Block 9 looks.
-          </p>
-        </header>
+  // Only show Save when something changed, so the page stays calm.
+  const dirty =
+    name.trim() !== (profile?.name ?? "").trim() ||
+    Boolean(avatarFile) ||
+    (removeAvatar && Boolean(profile?.avatar_url)) ||
+    Boolean(backgroundFile) ||
+    customBgUrl.trim() !== (profile?.custom_bg_url ?? "").trim();
 
-        <section className="rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface)] p-5">
-          <h2 className="text-lg font-semibold text-[var(--ink)]">Appearance</h2>
-          <div role="radiogroup" aria-label="Theme" className="mt-4 grid grid-cols-3 gap-1 rounded-2xl border border-[var(--line)] bg-[var(--quiet)] p-1">
-            {themeOptions.map((option) => (
+  const discard = () => {
+    setName(profile?.name || "");
+    setCustomBgUrl(profile?.custom_bg_url || "");
+    setRemoveAvatar(false);
+    clearAvatarSelection();
+    clearBackgroundSelection();
+  };
+
+  const card = "rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]";
+  const label = "text-xs font-bold tracking-wide text-[var(--muted)] uppercase";
+  const quietButton =
+    "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--quiet)] px-4 text-sm font-semibold text-[var(--ink)] transition hover:brightness-95 disabled:opacity-50";
+
+  return (
+    <ProfileLayout>
+      <div className="space-y-4">
+        <h1 className="px-1 text-[1.85rem] font-semibold tracking-tight">Me</h1>
+
+        <section className={`${card} flex flex-col items-center text-center`}>
+          <div className="relative">
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[var(--accent)] text-3xl font-semibold text-white ring-4 ring-[var(--accent-soft)]">
+              {resolvedAvatarPreview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={resolvedAvatarPreview} alt="" className="h-full w-full object-cover" />
+              ) : name.trim() ? (
+                name.trim().charAt(0).toUpperCase()
+              ) : (
+                <UserRound className="h-10 w-10" />
+              )}
+            </div>
+            <label
+              className="absolute -right-1 -bottom-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--surface)] bg-[var(--ink)] text-[var(--surface)] shadow-md transition hover:scale-105"
+              aria-label="Change photo"
+            >
+              <Camera className="h-4 w-4" />
+              <input type="file" accept="image/*" onChange={onAvatarFileChange} className="sr-only" disabled={isSaving} />
+            </label>
+          </div>
+          <p className="mt-3 text-xl font-semibold tracking-tight">{name.trim() || "Your name"}</p>
+          <p className="mt-0.5 text-sm text-[var(--muted)]">
+            {profile?.role === "admin" ? "Admin · can add and edit classes" : "Student"}
+          </p>
+          {resolvedAvatarPreview ? (
+            <button
+              type="button"
+              onClick={() => {
+                setRemoveAvatar(true);
+                clearAvatarSelection();
+              }}
+              disabled={isSaving}
+              className="mt-1 text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:text-[var(--danger)] hover:underline"
+            >
+              Remove photo
+            </button>
+          ) : null}
+
+          <div className="mt-5 w-full text-left">
+            <label htmlFor="name" className={label}>
+              Display name
+            </label>
+            <input
+              id="name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="The name classmates see"
+              maxLength={80}
+              className="mt-2 w-full rounded-2xl border border-[var(--line)] bg-[var(--quiet)] px-4 py-3 text-base text-[var(--ink)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:bg-[var(--surface)] focus:ring-2 focus:ring-[var(--accent)]/20"
+            />
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className={label}>Header photo</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">Shown at the top of Today.</p>
+          <div
+            className="mt-3 h-32 rounded-2xl border border-[var(--line)] bg-cover bg-[center_35%]"
+            style={{ backgroundImage: `url('${backgroundPreview}')` }}
+            role="img"
+            aria-label="Header photo preview"
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <label className={quietButton}>
+              <ImageIcon className="h-4 w-4" />
+              Choose photo
+              <input type="file" accept="image/*" onChange={onBackgroundFileChange} className="sr-only" disabled={isSaving} />
+            </label>
+            {backgroundFile || customBgUrl.trim() ? (
               <button
-                key={option.id}
                 type="button"
-                role="radio"
-                aria-checked={theme === option.id}
-                onClick={() => setTheme(option.id)}
-                className={`min-h-10 whitespace-nowrap rounded-xl px-2 text-sm font-semibold transition-colors ${
-                  theme === option.id
-                    ? "bg-[var(--accent)] text-white shadow-sm"
-                    : "text-[var(--muted)] hover:text-[var(--ink)]"
-                }`}
+                onClick={() => {
+                  clearBackgroundSelection();
+                  setCustomBgUrl("");
+                }}
+                className={quietButton}
               >
-                {option.label}
+                <Trash2 className="h-4 w-4" />
+                Use class photo
               </button>
-            ))}
+            ) : null}
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className={label}>Appearance</h2>
+          <div role="radiogroup" aria-label="Theme" className="mt-3 grid grid-cols-3 gap-2">
+            {themeOptions.map((option) => {
+              const Icon = option.icon;
+              const on = theme === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setTheme(option.id)}
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border text-sm font-semibold transition ${
+                    on
+                      ? "border-[var(--accent-text)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                      : "border-[var(--line)] text-[var(--muted)] hover:bg-[var(--quiet)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                  {option.label}
+                </button>
+              );
+            })}
           </div>
         </section>
 
         <InstallCard />
 
-        <section className="rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface)] p-5">
-          <label htmlFor="name" className="block text-sm font-semibold text-[var(--ink)]">
-            Name
-          </label>
-          <input
-            id="name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="The name people see"
-            className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--card)] px-4 py-3 text-base text-[var(--ink)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
-          />
-
-          <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border border-[var(--line)] bg-[var(--quiet)]">
-              {resolvedAvatarPreview ? (
-                <img src={resolvedAvatarPreview} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <UserRound className="h-8 w-8 text-[var(--muted)]" />
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--quiet)] px-4 text-sm font-semibold text-[var(--ink)]">
-                <Upload className="h-4 w-4" />
-                Photo
-                <input type="file" accept="image/*" onChange={onAvatarFileChange} className="hidden" disabled={isSaving} />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setRemoveAvatar(true);
-                  clearAvatarSelection();
-                }}
-                disabled={isSaving || (!resolvedAvatarPreview && !avatarFile)}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--line)] px-4 text-sm font-semibold text-[var(--ink)] disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-                Remove
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface)] p-5">
-          <h2 className="text-lg font-semibold text-[var(--ink)]">Background</h2>
-          <div
-            className="mt-4 h-36 rounded-[1.2rem] border border-[var(--line)] bg-cover bg-center"
-            style={{ backgroundImage: `url('${backgroundPreview}')` }}
-          />
-          <div className="mt-4 flex flex-wrap gap-2">
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--quiet)] px-4 text-sm font-semibold text-[var(--ink)]">
-              <ImageIcon className="h-4 w-4" />
-              Upload a photo
-              <input type="file" accept="image/*" onChange={onBackgroundFileChange} className="hidden" disabled={isSaving} />
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                clearBackgroundSelection();
-                setCustomBgUrl("");
-              }}
-              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--line)] px-4 text-sm font-semibold text-[var(--ink)]"
-            >
-              Class photo
-            </button>
-          </div>
-        </section>
-
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={isSaving}
-          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60"
-        >
-          <Save className="h-4 w-4" />
-          {isSaving ? "Saving" : "Save"}
-        </button>
-
         <button
           type="button"
           onClick={() => void signOut()}
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink)]"
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[1.5rem] border border-[var(--line)] bg-[var(--surface)] text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--quiet)]"
         >
+          <LogOut className="h-4 w-4" />
           Sign out
         </button>
+        {dirty ? <div className="h-16" aria-hidden="true" /> : null}
       </div>
+
+      {dirty ? (
+        <div className="animate-rise fixed inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] p-1.5 pl-5 shadow-[var(--shadow-raised)] md:bottom-6">
+          <span className="flex-1 text-sm font-semibold">Unsaved changes</span>
+          <button
+            type="button"
+            onClick={discard}
+            disabled={isSaving}
+            className="min-h-10 rounded-full px-4 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--accent)] px-5 text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
+          >
+            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Save
+          </button>
+        </div>
+      ) : null}
     </ProfileLayout>
   );
 }

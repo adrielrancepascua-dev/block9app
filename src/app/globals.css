@@ -3,36 +3,46 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #f4f7fb;
-  --foreground: #142033;
+  --background: #f3f1ed;
+  --foreground: #111a2b;
   --accent: #1d4f91;
   --accent-text: #1d4f91;
   --accent-hover: #2460ad;
-  --accent-soft: rgba(29, 79, 145, 0.11);
-  --danger: #9f2d3a;
-  --card: rgba(247, 244, 239, 0.96);
+  --accent-soft: rgba(29, 79, 145, 0.1);
+  --danger: #b4283a;
+  --success: #15803d;
+  --warning: #b45309;
+  --card: #faf9f7;
   --surface: #ffffff;
-  --quiet: #f3eee8;
-  --ink: #142033;
-  --muted: #4d5d73;
-  --line: #e6dfd6;
-  --nav: rgba(247, 244, 239, 0.95);
+  --quiet: #f2efea;
+  --ink: #111a2b;
+  --muted: #5d6879;
+  --line: #e6e1d9;
+  --nav: rgba(255, 255, 255, 0.92);
+  --shadow-card: 0 1px 2px rgba(17, 26, 43, 0.05), 0 6px 20px rgba(17, 26, 43, 0.06);
+  --shadow-raised: 0 2px 6px rgba(17, 26, 43, 0.06), 0 18px 40px rgba(17, 26, 43, 0.12);
   color-scheme: light;
 }
 
 .dark {
-  --background: #07111f;
-  --foreground: #e8eef7;
-  --card: rgba(16, 28, 46, 0.94);
-  --surface: #18283d;
-  --quiet: #132033;
-  --ink: #e8eef7;
-  --muted: #b7c3d4;
-  --line: rgba(255, 255, 255, 0.12);
-  --nav: rgba(16, 28, 46, 0.94);
+  --background: #0a111d;
+  --foreground: #e9eef6;
+  --accent: #2d64b0;
   --accent-text: #9ec4f5;
-  --accent-soft: rgba(158, 196, 245, 0.16);
+  --accent-hover: #3772c2;
+  --accent-soft: rgba(158, 196, 245, 0.14);
   --danger: #f08a96;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --card: #111a29;
+  --surface: #131c2b;
+  --quiet: #1a2437;
+  --ink: #e9eef6;
+  --muted: #9aa7ba;
+  --line: rgba(255, 255, 255, 0.08);
+  --nav: rgba(19, 28, 43, 0.92);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --shadow-raised: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 40px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
 }
 
@@ -209,5 +219,43 @@ input:-webkit-autofill:focus {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+.skeleton {
+  border-radius: 0.75rem;
+  background: linear-gradient(90deg, var(--quiet) 0%, color-mix(in srgb, var(--quiet) 55%, var(--surface)) 50%, var(--quiet) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-rise {
+  animation: rise-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .animate-rise {
+    animation: none;
   }
 }

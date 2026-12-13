@@ -1,61 +1,37 @@
 "use client";
 
 import { ReactNode } from "react";
-import { useAuth } from "@/context/SupabaseAuthContext";
-import { CLASS_PHOTO } from "@/utils/brand";
 import ChromeTint from "@/components/ChromeTint";
 
+/**
+ * The app's page frame: a calm, solid background with room for the nav bars.
+ * `fill` makes the page exactly one screen tall (chat), otherwise it scrolls.
+ */
 export default function ProfileLayout({
   children,
-  customBgUrl,
   containerClassName,
   fill = false,
+  tint = "page",
 }: {
   children: ReactNode;
-  customBgUrl?: string;
   containerClassName?: string;
-  surface?: "glass" | "paper";
   fill?: boolean;
+  /** Status-bar color: "page", a hex color, or an image URL. */
+  tint?: string;
 }) {
-  const { profile } = useAuth();
-  const widthClass = containerClassName?.trim() || "max-w-5xl";
-  const bgUrl = customBgUrl || profile?.custom_bg_url || CLASS_PHOTO;
+  const widthClass = containerClassName?.trim() || "max-w-2xl";
 
   return (
-    <div className={`relative isolate w-full text-[var(--ink)] ${fill ? "flex min-h-0 flex-1 flex-col" : "min-h-[100dvh]"}`}>
-      <ChromeTint source={bgUrl} />
-      <div
-        className="pointer-events-none fixed inset-0 bg-no-repeat"
-        style={{
-          backgroundImage: `url('${bgUrl}')`,
-          backgroundSize: "auto 230%",
-          backgroundPosition: "center 78%",
-        }}
-      />
-      <div
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(7,17,31,0.42) 0%, rgba(7,17,31,0.18) 22%, rgba(7,17,31,0.12) 48%, rgba(7,17,31,0.5) 100%)",
-        }}
-      />
-
+    <div className={`relative w-full bg-[var(--background)] text-[var(--ink)] ${fill ? "flex min-h-0 flex-1 flex-col" : "min-h-[100dvh]"}`}>
+      <ChromeTint source={tint} />
       <main
-        className={`relative z-10 mx-auto flex w-full max-w-6xl flex-col ${
+        className={`relative mx-auto flex w-full flex-col ${widthClass} ${
           fill
-            ? "h-[100dvh] px-0 pt-[max(env(safe-area-inset-top),var(--install-prompt-bottom,0px))] pb-[calc(72px+env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)] md:px-8 md:pt-[max(1rem,var(--install-prompt-inset,0px))] md:pb-4"
-            : "min-h-[100dvh] px-3 pt-[max(1.75rem,var(--install-prompt-bottom,0px))] pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-[max(2.5rem,var(--install-prompt-inset,0px))] sm:pb-12"
+            ? "h-[100dvh] pt-[max(env(safe-area-inset-top),var(--install-prompt-bottom,0px))] pb-[calc(68px+env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)] md:px-6 md:pt-[max(1rem,var(--install-prompt-inset,0px))] md:pb-4"
+            : "min-h-[100dvh] px-4 pt-[max(calc(env(safe-area-inset-top)+1rem),var(--install-prompt-bottom,0px))] pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-[max(2rem,var(--install-prompt-inset,0px))] md:pb-12"
         }`}
       >
-        <div
-          className={`mx-auto w-full ${widthClass} text-[var(--ink)] ${
-            fill
-              ? "flex min-h-0 flex-1 flex-col"
-              : "rounded-[1.75rem] border border-[var(--line)] bg-[var(--card)] p-4 shadow-[0_1px_2px_rgba(20,32,51,0.05),0_22px_50px_rgba(20,32,51,0.14)] sm:p-8"
-          }`}
-        >
-          {children}
-        </div>
+        {children}
       </main>
     </div>
   );
