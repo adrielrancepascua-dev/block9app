@@ -6,6 +6,7 @@ import { ChevronDown, Smartphone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { AuthDivider, AuthError, AuthField, AuthScreen, GoogleButton, PrimaryButton, readableAuthError } from "@/components/auth-ui";
 import { useInstallState } from "@/components/InstallPrompt";
+import { GOOGLE_SIGN_IN_ENABLED } from "@/utils/appwrite-config";
 
 const METHOD_KEY = "block9-login-method";
 const noSubscribe = () => () => {};
@@ -21,7 +22,7 @@ export default function LoginPage() {
   const [emailOpened, setShowEmail] = useState(false);
   // Open the email form straight away for people who signed in with it last time.
   const lastMethod = useSyncExternalStore(noSubscribe, readLastMethod, () => null);
-  const showEmail = emailOpened || lastMethod === "email";
+  const showEmail = !GOOGLE_SIGN_IN_ENABLED || emailOpened || lastMethod === "email";
 
   const startGoogle = async (nextPath: string) => {
     setError("");
@@ -52,11 +53,13 @@ export default function LoginPage() {
     <AuthScreen subtitle="Class schedule, freedom wall and chat for the block.">
       {error ? <AuthError>{error}</AuthError> : null}
 
-      <GoogleButton label="Continue with Google" pending={pending === "google"} onClick={() => void startGoogle("/")} />
+      {GOOGLE_SIGN_IN_ENABLED ? (
+        <GoogleButton label="Continue with Google" pending={pending === "google"} onClick={() => void startGoogle("/")} />
+      ) : null}
 
       {showEmail ? (
         <>
-          <AuthDivider>or with your email</AuthDivider>
+          {GOOGLE_SIGN_IN_ENABLED ? <AuthDivider>or with your email</AuthDivider> : null}
           <form onSubmit={submit} className="space-y-3">
             <AuthField
               label="Email"

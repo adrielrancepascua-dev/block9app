@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { GOOGLE_SIGN_IN_ENABLED } from "@/utils/appwrite-config";
 import {
   AuthDivider,
   AuthError,
@@ -112,8 +113,12 @@ export default function RegisterPage() {
         </div>
       </form>
 
-      <AuthDivider>or</AuthDivider>
-      <GoogleButton label="Sign up with Google" pending={pending === "google"} onClick={() => void startGoogle()} />
+      {GOOGLE_SIGN_IN_ENABLED ? (
+        <>
+          <AuthDivider>or</AuthDivider>
+          <GoogleButton label="Sign up with Google" pending={pending === "google"} onClick={() => void startGoogle()} />
+        </>
+      ) : null}
 
       <AuthSwitch prompt="Already joined?" href="/login" label="Sign in" />
     </AuthScreen>
