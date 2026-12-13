@@ -63,6 +63,7 @@ export default function NextUpCard({
   onSetStatus,
   canManage,
   onEdit,
+  classesThatDay = 1,
 }: {
   item: Schedule;
   now: Date;
@@ -71,6 +72,8 @@ export default function NextUpCard({
   onSetStatus: (status: AttendanceStatus) => void;
   canManage: boolean;
   onEdit: () => void;
+  /** How many classes are on this day; the RSVP covers all of them. */
+  classesThatDay?: number;
 }) {
   const [showList, setShowList] = useState(false);
   const start = new Date(item.start_time).getTime();
@@ -87,6 +90,11 @@ export default function NextUpCard({
       ? `Starts in ${durationLabel(start - t)}`
       : `Starts ${formatTime(item.start_time)}`;
 
+  const dayName = relativeDay(new Date(item.start_time), now);
+  const dayWord =
+    dayName === "Today" || dayName === "Tomorrow"
+      ? dayName.toLowerCase()
+      : `on ${new Date(item.start_time).toLocaleDateString(undefined, { weekday: "long" })}`;
   const mine = attendees.find((p) => p.userId === myId)?.status ?? null;
   const going = attendees.filter((p) => p.status === "going");
   const groups = (["going", "absent"] as AttendanceStatus[]).map((status) => ({
@@ -151,7 +159,8 @@ export default function NextUpCard({
 
       <div className="border-t border-[var(--line)] bg-[var(--card)] px-5 pt-4 pb-5">
         <p id={`rsvp-${item.id}`} className="mb-2.5 text-xs font-semibold text-[var(--muted)]">
-          {mine ? "Your answer" : "Are you going?"}
+          {mine ? `Your answer for ${dayWord}` : `Going to class ${dayWord}?`}
+          {classesThatDay > 1 ? <span className="font-normal"> · all {classesThatDay} classes</span> : null}
         </p>
         <div role="radiogroup" aria-labelledby={`rsvp-${item.id}`} className="grid grid-cols-2 gap-2">
           {(Object.keys(STATUS) as AttendanceStatus[]).map((status) => {

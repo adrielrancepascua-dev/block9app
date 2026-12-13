@@ -16,7 +16,10 @@ export interface Attendee {
 // "late" was an old choice; count anyone who picked it as going.
 type AttendanceRow = { schedule_id: string; user_id: string; status: AttendanceStatus | "late" };
 
-/** Who's going to each class in `scheduleIds`, plus a one-tap way to set your own status. */
+/** RSVPs are for a whole school day, stored under this key in the attendance table's schedule_id column. */
+export const dayRsvpKey = (dateKey: string) => `day-${dateKey}`;
+
+/** Who's going on each day key in `scheduleIds`, plus a one-tap way to set your own status. */
 export function useAttendance(scheduleIds: string[], userId: string | undefined) {
   const [byClass, setByClass] = useState<Record<string, Attendee[]>>({});
   const key = useMemo(() => [...new Set(scheduleIds)].sort().join(","), [scheduleIds]);

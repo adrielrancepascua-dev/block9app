@@ -1,22 +1,19 @@
 "use client";
 
-import { Pencil, Users } from "lucide-react";
+import { Pencil } from "lucide-react";
 import type { Schedule } from "@/utils/schedule-cache";
-import type { Attendee } from "@/utils/use-attendance";
 import { classEnd, formatTime } from "@/utils/time";
 
 /** Today's classes as a vertical timeline: done ones fade, the live one glows. */
 export default function Timeline({
   items,
   now,
-  attendance,
   highlightId,
   canManage,
   onEdit,
 }: {
   items: Schedule[];
   now: Date;
-  attendance: Record<string, Attendee[]>;
   highlightId: string | null;
   canManage: boolean;
   onEdit: (item: Schedule) => void;
@@ -29,7 +26,6 @@ export default function Timeline({
         const end = classEnd(item);
         const past = t >= end;
         const live = t >= start && t < end;
-        const going = (attendance[item.id] ?? []).filter((p) => p.status === "going").length;
         const last = index === items.length - 1;
         return (
           <li key={item.id} className={`relative flex gap-3 ${past ? "opacity-50" : ""}`}>
@@ -55,12 +51,6 @@ export default function Timeline({
                   <p className="truncate font-semibold">{item.subject}</p>
                   <p className="truncate text-sm text-[var(--muted)]">{item.room || "Room not set"}</p>
                 </div>
-                {going ? (
-                  <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--muted)] tabular-nums" aria-label={`${going} going`}>
-                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                    {going}
-                  </span>
-                ) : null}
                 {canManage ? (
                   <button
                     type="button"

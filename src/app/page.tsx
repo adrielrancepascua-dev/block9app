@@ -20,7 +20,7 @@ import { readCachedSchedules, writeCachedSchedules, type Schedule } from "@/util
 import { db, Query } from "@/utils/appwrite";
 import { classEnd, fromDateKey, greeting, relativeDay, toDateKey } from "@/utils/time";
 import { useAnnouncements } from "@/utils/use-announcements";
-import { useAttendance, type AttendanceStatus } from "@/utils/use-attendance";
+import { dayRsvpKey, useAttendance, type AttendanceStatus } from "@/utils/use-attendance";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 
 const REFRESH_MS = 60_000;
@@ -137,16 +137,15 @@ export default function Today() {
     [nextDayKey, todayKey, schedulesByDay]
   );
 
-  const attendanceIds = useMemo(
-    () => [...todays.map((s) => s.id), ...nextDay.map((s) => s.id), ...(nextUp ? [nextUp.id] : [])],
-    [todays, nextDay, nextUp]
-  );
+  // One answer covers the whole day of the next class.
+  const rsvpKey = nextDayKey ? dayRsvpKey(nextDayKey) : null;
+  const attendanceIds = useMemo(() => (rsvpKey ? [rsvpKey] : []), [rsvpKey]);
   const { byClass, setMine } = useAttendance(attendanceIds, user?.id);
   const announcements = useAnnouncements(user?.id);
 
   const onSetStatus = async (status: AttendanceStatus) => {
-    if (!nextUp) return;
-    const ok = await setMine(nextUp.id, status, { name: profile?.name?.trim() || "You", avatarUrl: profile?.avatar_url ?? null });
+    if (!rsvpKey) return;
+    const ok = await setMine(rsvpKey, status, { name: profile?.name?.trim() || "You", avatarUrl: profile?.avatar_url ?? null });
     if (!ok) toast.error("Couldn't save that. Try again.");
   };
 
@@ -269,7 +268,8 @@ export default function Today() {
                     key={nextUp.id}
                     item={nextUp}
                     now={now}
-                    attendees={byClass[nextUp.id] ?? []}
+                    attendees={(rsvpKey && byClass[rsvpKey]) || []}
+                    classesThatDay={(nextDayKey && schedulesByDay[nextDayKey]?.length) || 1}
                     myId={user.id}
                     onSetStatus={onSetStatus}
                     canManage={isAdmin}
@@ -301,7 +301,6 @@ export default function Today() {
                     <Timeline
                       items={todays}
                       now={now}
-                      attendance={byClass}
                       highlightId={nextUp?.id ?? null}
                       canManage={isAdmin}
                       onEdit={openComposer}
@@ -314,7 +313,6 @@ export default function Today() {
                     <Timeline
                       items={nextDay}
                       now={now}
-                      attendance={byClass}
                       highlightId={nextUp?.id ?? null}
                       canManage={isAdmin}
                       onEdit={openComposer}
