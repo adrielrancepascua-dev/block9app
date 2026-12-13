@@ -18,7 +18,7 @@ import WeekStrip from "@/components/today/WeekStrip";
 import { CLASS_PHOTO } from "@/utils/brand";
 import { readCachedSchedules, writeCachedSchedules, type Schedule } from "@/utils/schedule-cache";
 import { db, Query } from "@/utils/appwrite";
-import { classEnd, formatTime, fromDateKey, greeting, relativeDay, toDateKey } from "@/utils/time";
+import { classEnd, fromDateKey, greeting, relativeDay, toDateKey } from "@/utils/time";
 import { useAnnouncements } from "@/utils/use-announcements";
 import { useAttendance, type AttendanceStatus } from "@/utils/use-attendance";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
@@ -130,7 +130,17 @@ export default function Today() {
     return schedules.find((s) => classEnd(s) > t) ?? null;
   }, [schedules, now]);
 
-  const attendanceIds = useMemo(() => [...todays.map((s) => s.id), ...(nextUp ? [nextUp.id] : [])], [todays, nextUp]);
+  // When the next class is on a later day, show that whole day too, so "2 classes tomorrow" isn't hidden in the week strip.
+  const nextDayKey = nextUp ? toDateKey(new Date(nextUp.start_time)) : null;
+  const nextDay = useMemo(
+    () => (nextDayKey && nextDayKey !== todayKey ? schedulesByDay[nextDayKey] ?? [] : []),
+    [nextDayKey, todayKey, schedulesByDay]
+  );
+
+  const attendanceIds = useMemo(
+    () => [...todays.map((s) => s.id), ...nextDay.map((s) => s.id), ...(nextUp ? [nextUp.id] : [])],
+    [todays, nextDay, nextUp]
+  );
   const { byClass, setMine } = useAttendance(attendanceIds, user?.id);
   const announcements = useAnnouncements(user?.id);
 
@@ -169,13 +179,21 @@ export default function Today() {
   const doneToday = todays.length > 0 && todays.every((s) => classEnd(s) <= now.getTime());
   const showSkeleton = !hasData;
 
+  const plural = (n: number) => `${n} class${n === 1 ? "" : "es"}`;
+  const nextDayDate = nextDay[0] ? new Date(nextDay[0].start_time) : null;
+  const nextDayLabel = !nextDayDate
+    ? ""
+    : relativeDay(nextDayDate, now) === "Tomorrow"
+      ? "tomorrow"
+      : `on ${nextDayDate.toLocaleDateString(undefined, { weekday: "long" })}`;
+  const laterNote = nextDay.length ? ` · ${nextDay.length} ${nextDayLabel}` : "";
   const summary = !hasData
     ? " "
     : todays.length === 0
-      ? "No classes today"
+      ? `No classes today${laterNote}`
       : doneToday
-        ? "You're done for today"
-        : `${todays.length} class${todays.length === 1 ? "" : "es"} today`;
+        ? `You're done for today${laterNote}`
+        : `${plural(todays.length)} today`;
 
   return (
     <div className="relative min-h-[100dvh] bg-[var(--background)] text-[var(--ink)]">
@@ -291,10 +309,17 @@ export default function Today() {
                   </Section>
                 ) : null}
 
-                {doneToday && nextUp ? (
-                  <p className="px-1 text-center text-sm text-[var(--muted)]">
-                    Next: {relativeDay(new Date(nextUp.start_time), now).toLowerCase()} at {formatTime(nextUp.start_time)}
-                  </p>
+                {nextDay.length > 1 ? (
+                  <Section title={relativeDay(new Date(nextDay[0].start_time), now)}>
+                    <Timeline
+                      items={nextDay}
+                      now={now}
+                      attendance={byClass}
+                      highlightId={nextUp?.id ?? null}
+                      canManage={isAdmin}
+                      onEdit={openComposer}
+                    />
+                  </Section>
                 ) : null}
               </>
             )}
