@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { db } from "@/utils/appwrite";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
-import { Loader2, X } from "lucide-react";
+import { Loader2, Trash2, X } from "lucide-react";
 
 const HOURS = Array.from({ length: 16 }, (_, index) => index + 6);
 const MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -223,13 +223,18 @@ export default function AdminPanel({
   schedule,
   onCreated,
   onClose,
+  onDelete,
 }: {
   initialDate?: string;
   schedule?: EditableSchedule | null;
   onCreated?: () => void;
   onClose?: () => void;
+  /** Shown only when editing. Should resolve true once the class is gone. */
+  onDelete?: () => Promise<boolean>;
 }) {
   const { user } = useAuth();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const editing = Boolean(schedule);
   const [subject, setSubject] = useState(schedule?.subject ?? "");
   const [room, setRoom] = useState(schedule?.room ?? "");
@@ -409,6 +414,47 @@ export default function AdminPanel({
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {isSubmitting ? (editing ? "Saving" : "Adding") : editing ? "Save class" : weeks === 4 ? "Add 4 classes" : "Add class"}
         </button>
+
+        {editing && onDelete ? (
+          confirmDelete ? (
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--danger)]/40 p-2 pl-3">
+              <span className="mr-auto text-sm font-medium">Delete this class for everyone?</span>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+                className="min-h-10 rounded-lg px-3 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  const ok = await onDelete();
+                  if (!ok) {
+                    setDeleting(false);
+                    setConfirmDelete(false);
+                  }
+                }}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--danger)] px-3 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                {deleting ? "Deleting" : "Delete"}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--quiet)]"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete class
+            </button>
+          )
+        ) : null}
       </div>
     </form>
   );

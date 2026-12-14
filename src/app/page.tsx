@@ -183,7 +183,7 @@ export default function Today() {
     const { error } = await db.remove("schedules", id);
     if (error) {
       toast.error("Couldn't delete that class.");
-      return;
+      return false;
     }
     setSchedules((current) => {
       const next = current.filter((s) => s.id !== id);
@@ -191,6 +191,7 @@ export default function Today() {
       return next;
     });
     toast.success("Class deleted.");
+    return true;
   };
 
   if (loading || !user) return <AppLoading />;
@@ -447,6 +448,15 @@ export default function Today() {
                     key={composer.schedule?.id ?? "new"}
                     schedule={composer.schedule}
                     onClose={closeComposer}
+                    onDelete={
+                      composer.schedule
+                        ? async () => {
+                            const ok = await removeSchedule(composer.schedule!.id);
+                            if (ok) closeComposer();
+                            return ok;
+                          }
+                        : undefined
+                    }
                     onCreated={() => {
                       closeComposer();
                       void fetchSchedules();
