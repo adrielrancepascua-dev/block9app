@@ -3,11 +3,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/context/AuthContext";
-import { db, ownerOnly, pairId, Query, subscribe } from "@/utils/appwrite";
+import { db, ownerOnly, pairId, Query, storage, subscribe, uploadImage } from "@/utils/appwrite";
+import { MEDIA_BUCKET } from "@/utils/appwrite-config";
+import DrawPad, { type DrawPadHandle, type DrawShape } from "@/components/wall/DrawPad";
+import { fileIdFromUrl, noteBox, prepareImage, type NoteKind, type PreparedImage } from "@/components/wall/media";
 import { loadProfiles } from "@/utils/profiles";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
 import { isMissingTable } from "@/utils/use-announcements";
-import { Check, Heart, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, X } from "lucide-react";
+import { Brush, Check, Heart, ImagePlus, Loader2, Maximize2, Minus, PenLine, Plus, Trash2, Type, X } from "lucide-react";
 
 interface ProfileData {
   name: string;
@@ -24,6 +27,10 @@ interface Post {
   x_pos: number;
   y_pos: number;
   note_color?: string | null;
+  kind?: NoteKind | null;
+  media_url?: string | null;
+  media_w?: number | null;
+  media_h?: number | null;
   profiles?: ProfileData;
 }
 
@@ -62,6 +69,12 @@ export default function FreedomWall() {
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [noteColor, setNoteColor] = useState(NOTE_COLORS[0]);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [mode, setMode] = useState<NoteKind>("text");
+  const [picked, setPicked] = useState<PreparedImage | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [drawShape, setDrawShape] = useState<DrawShape>("square");
+  const drawRef = useRef<DrawPadHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -310,52 +323,102 @@ export default function FreedomWall() {
     if (heartError) setHearts(previous);
   };
 
+  const resetComposer = () => {
+    setContent("");
+    setIsAnonymous(false);
+    if (picked) URL.revokeObjectURL(picked.previewUrl);
+    setPicked(null);
+    setMode("text");
+  };
+
+  const pickImage = async (file: File | undefined) => {
+    if (!file) return;
+    setPreparing(true);
+    setError(null);
+    try {
+      const prepared = await prepareImage(file);
+      if (picked) URL.revokeObjectURL(picked.previewUrl);
+      setPicked(prepared);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't open that picture.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!content.trim() || !user) {
+    if (!user) return;
+    const caption = content.trim();
+    if (mode === "text" && !caption) {
       setError("Please write something before posting");
+      return;
+    }
+    if (mode === "photo" && !picked) {
+      setError("Pick a photo or GIF first.");
+      return;
+    }
+    if (mode === "drawing" && drawRef.current?.isEmpty() !== false) {
+      setError("Draw something first.");
       return;
     }
 
     setIsSubmitting(true);
     setError(null);
-    const currentContent = content.trim();
     const currentIsAnonymous = isAnonymous;
+    const kind = mode;
+
+    // Pictures upload first, so the note only appears once it can show its image.
+    let media: { media_url: string; media_w: number; media_h: number } | null = null;
+    if (kind !== "text") {
+      let file: File | null = null;
+      let w = 0;
+      let h = 0;
+      if (kind === "photo" && picked) {
+        file = picked.file;
+        w = picked.width;
+        h = picked.height;
+      } else if (kind === "drawing" && drawRef.current) {
+        const blob = await drawRef.current.toBlob();
+        const size = drawRef.current.size();
+        if (blob) file = new File([blob], "drawing.png", { type: "image/png" });
+        w = size.w;
+        h = size.h;
+      }
+      if (!file) {
+        setError("Couldn't save that. Try again.");
+        setIsSubmitting(false);
+        return;
+      }
+      const uploaded = await uploadImage(file, user.id, "wall");
+      if (uploaded.error || !uploaded.data) {
+        setError("Upload failed. Check your connection and try again.");
+        setIsSubmitting(false);
+        return;
+      }
+      media = { media_url: uploaded.data, media_w: w, media_h: h };
+    }
+
     const createdAt = new Date().toISOString();
     const optimisticId = `temp-${Date.now()}`;
     const { x: placedX, y: placedY } = getAutoPlacement();
-
-    const optimisticPost: Post = {
-      id: optimisticId,
-      content: currentContent,
+    const fields = {
+      content: caption,
       author_id: user.id,
-      author_name: profile?.name || "You",
       is_anonymous: currentIsAnonymous,
-      created_at: createdAt,
       note_color: noteColor,
       x_pos: placedX,
       y_pos: placedY,
+      kind,
+      ...(media ?? {}),
     };
 
-    setPosts((prev) => [optimisticPost, ...prev]);
-    setContent("");
-    setIsAnonymous(false);
+    setPosts((prev) => [{ ...fields, id: optimisticId, author_name: profile?.name || "You", created_at: createdAt }, ...prev]);
+    resetComposer();
     setComposerOpen(false);
 
     try {
-      const { data, error: insertError } = await db.create(
-        "freedom_wall",
-        {
-          content: currentContent,
-          author_id: user.id,
-          is_anonymous: currentIsAnonymous,
-          note_color: noteColor,
-          x_pos: placedX,
-          y_pos: placedY,
-        },
-        { permissions: ownerOnly(user.id) },
-      );
-
+      const { data, error: insertError } = await db.create("freedom_wall", fields, { permissions: ownerOnly(user.id) });
       if (insertError) throw new Error(insertError.message);
       if (data) {
         setPosts((prev) => prev.map((post) => (post.id === optimisticId ? { ...post, id: data.id } : post)));
@@ -363,9 +426,11 @@ export default function FreedomWall() {
     } catch (err: unknown) {
       console.error("Error posting:", err);
       setError("Failed to post. Please try again.");
-      setContent(currentContent);
-      setIsAnonymous(currentIsAnonymous);
-      setComposerOpen(true);
+      if (kind === "text") {
+        setContent(caption);
+        setIsAnonymous(currentIsAnonymous);
+        setComposerOpen(true);
+      }
       setPosts((prev) => prev.filter((post) => post.id !== optimisticId));
     } finally {
       setIsSubmitting(false);
@@ -504,6 +569,9 @@ export default function FreedomWall() {
     const ownsNote = post?.author_id === user?.id;
     if (profile?.role !== "admin" && !ownsNote) return;
     const { error: deleteError } = await db.remove("freedom_wall", postId);
+    const fileId = fileIdFromUrl(post?.media_url);
+    // Only the uploader may delete the file; if an admin erased it, the file just stays unused.
+    if (!deleteError && fileId && ownsNote) void storage.deleteFile({ bucketId: MEDIA_BUCKET, fileId }).catch(() => {});
     if (deleteError) {
       setError("Could not delete that note.");
       return;
@@ -570,6 +638,11 @@ export default function FreedomWall() {
         {posts.map((post) => {
           const rotate = post.id ? (post.id.charCodeAt(0) % 7) - 3 : 0;
           const dragging = draggingId === post.id;
+          const box = noteBox(post);
+          const isPhoto = post.kind === "photo" && post.media_url;
+          const isDrawing = post.kind === "drawing" && post.media_url;
+          const who = post.is_anonymous ? "Anonymous" : post.author_name;
+          const what = isPhoto ? `photo${post.content ? `: ${post.content}` : ""}` : isDrawing ? "drawing" : post.content;
           return (
             <button
               key={post.id}
@@ -580,8 +653,10 @@ export default function FreedomWall() {
               onPointerMove={onNotePointerMove}
               onPointerUp={(event) => onNotePointerUp(event, post)}
               onPointerCancel={(event) => onNotePointerUp(event, post)}
-              aria-label={`Note from ${post.is_anonymous ? "Anonymous" : post.author_name}: ${post.content}`}
-              className={`absolute flex w-[clamp(7.25rem,30vw,10rem)] touch-none select-none flex-col rounded-[3px] p-3 text-left transition-[box-shadow,transform] duration-150 ${
+              aria-label={`Note from ${who}: ${what}`}
+              className={`absolute flex touch-none select-none flex-col rounded-[3px] text-left transition-[box-shadow,transform] duration-150 ${
+                isPhoto ? "p-2 pb-2.5" : isDrawing ? "p-0 pb-2.5" : "p-3"
+              } ${
                 dragging
                   ? "z-30 cursor-grabbing shadow-[0_22px_32px_rgba(70,36,12,0.35)]"
                   : "z-10 cursor-grab shadow-[0_1px_1px_rgba(70,36,12,0.15),0_10px_16px_rgba(70,36,12,0.22)]"
@@ -589,17 +664,38 @@ export default function FreedomWall() {
               style={{
                 top: `${post.y_pos}%`,
                 left: `${post.x_pos}%`,
-                backgroundColor: getPostColor(post),
+                width: box.width,
+                backgroundColor: isPhoto ? "#fbfaf7" : getPostColor(post),
                 transform: `translate(-50%, -50%) rotate(${dragging ? 0 : rotate}deg) scale(${dragging ? 1.05 : 1})`,
-                minHeight: "7.25rem",
+                minHeight: isPhoto || isDrawing ? undefined : "7.25rem",
               }}
             >
-              <span className="absolute left-1/2 top-1.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_3px_rgba(0,0,0,0.35)]" aria-hidden="true" />
-              <span className="mt-3 line-clamp-6 font-[family-name:var(--font-note)] text-[1.2rem] leading-tight text-[#142033]">
-                {post.content}
-              </span>
-              <span className="mt-auto flex items-center gap-2 pt-3 text-xs font-semibold text-[#142033]/70">
-                <span className="min-w-0 flex-1 truncate">{post.is_anonymous ? "Anonymous" : post.author_name}</span>
+              <span className="absolute left-1/2 top-1.5 z-10 h-3 w-3 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_3px_rgba(0,0,0,0.35)]" aria-hidden="true" />
+              {isPhoto || isDrawing ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={post.media_url!}
+                  alt=""
+                  draggable={false}
+                  loading="lazy"
+                  className={`pointer-events-none block w-full ${isPhoto ? "rounded-[2px] bg-black/5 object-cover" : "object-contain"}`}
+                  style={{ aspectRatio: post.media_w && post.media_h ? `${post.media_w} / ${post.media_h}` : undefined }}
+                />
+              ) : (
+                <span
+                  className="mt-3 font-[family-name:var(--font-note)] leading-tight text-[#142033] [overflow-wrap:anywhere]"
+                  style={{ fontSize: box.fontSize, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: box.lines, overflow: "hidden" }}
+                >
+                  {post.content}
+                </span>
+              )}
+              {(isPhoto || isDrawing) && post.content ? (
+                <span className={`mt-1.5 line-clamp-2 font-[family-name:var(--font-note)] text-base leading-tight text-[#142033] ${isDrawing ? "px-2.5" : "px-0.5"}`}>
+                  {post.content}
+                </span>
+              ) : null}
+              <span className={`mt-auto flex items-center gap-2 text-xs font-semibold text-[#142033]/70 ${isPhoto ? "px-0.5 pt-1.5" : isDrawing ? "px-2.5 pt-1.5" : "pt-3"}`}>
+                <span className="min-w-0 flex-1 truncate">{who}</span>
                 {heartsAvailable && (hearts[post.id]?.length ?? 0) > 0 ? (
                   <span className="flex shrink-0 items-center gap-0.5 text-[#c0283f]" aria-label={`${hearts[post.id].length} hearts`}>
                     <Heart className={`h-3 w-3 ${user && hearts[post.id].includes(user.id) ? "fill-current" : ""}`} aria-hidden="true" />
@@ -732,6 +828,38 @@ export default function FreedomWall() {
                   </button>
                 </div>
 
+                <div role="tablist" aria-label="Kind of note" className="mb-4 grid grid-cols-3 gap-1 rounded-full bg-[var(--quiet)] p-1">
+                  {(
+                    [
+                      { id: "text", label: "Write", icon: Type },
+                      { id: "photo", label: "Photo / GIF", icon: ImagePlus },
+                      { id: "drawing", label: "Draw", icon: Brush },
+                    ] as const
+                  ).map((tab) => {
+                    const on = mode === tab.id;
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        onClick={() => {
+                          setMode(tab.id);
+                          setError(null);
+                        }}
+                        className={`flex min-h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition sm:text-sm ${
+                          on ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {mode === "text" ? (
                 <div
                   className="relative mx-auto rounded-[3px] px-5 pt-7 pb-3 shadow-[0_1px_1px_rgba(70,36,12,0.15),0_12px_24px_rgba(70,36,12,0.18)] transition-colors"
                   style={{ backgroundColor: noteColor }}
@@ -757,6 +885,72 @@ export default function FreedomWall() {
                   </div>
                 </div>
 
+                ) : mode === "photo" ? (
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif,image/heic"
+                      className="sr-only"
+                      tabIndex={-1}
+                      onChange={(event) => {
+                        void pickImage(event.target.files?.[0]);
+                        event.target.value = "";
+                      }}
+                    />
+                    {picked ? (
+                      <div className="relative mx-auto w-fit max-w-full rotate-[-1deg] rounded-[3px] bg-[#fbfaf7] p-2.5 pb-3 shadow-[0_1px_1px_rgba(70,36,12,0.15),0_12px_24px_rgba(70,36,12,0.18)]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={picked.previewUrl}
+                          alt="Your picture"
+                          className="block max-h-[40dvh] max-w-full rounded-[2px] object-contain"
+                          style={{ aspectRatio: `${picked.width} / ${picked.height}` }}
+                        />
+                        <input
+                          value={content}
+                          onChange={(event) => setContent(event.target.value)}
+                          maxLength={200}
+                          placeholder="Add a caption (optional)"
+                          aria-label="Caption"
+                          className="mt-2 w-full bg-transparent px-0.5 font-[family-name:var(--font-note)] text-xl text-[#142033] outline-none placeholder:text-[#142033]/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="absolute top-3.5 right-3.5 rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={preparing}
+                        className="flex min-h-48 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--line)] text-[var(--muted)] transition hover:border-[var(--accent-text)] hover:text-[var(--accent-text)]"
+                      >
+                        {preparing ? <Loader2 className="h-7 w-7 animate-spin" /> : <ImagePlus className="h-7 w-7" aria-hidden="true" />}
+                        <span className="text-sm font-semibold">{preparing ? "Opening" : "Choose a photo or GIF"}</span>
+                        <span className="text-xs">The note takes the picture&apos;s shape · up to 8 MB</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <DrawPad ref={drawRef} background={noteColor} shape={drawShape} onShapeChange={setDrawShape} />
+                    <input
+                      value={content}
+                      onChange={(event) => setContent(event.target.value)}
+                      maxLength={200}
+                      placeholder="Add a caption (optional)"
+                      aria-label="Caption"
+                      className="mt-3 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2.5 text-sm outline-none focus:border-[var(--accent-text)]"
+                    />
+                  </div>
+                )}
+
+                {mode !== "photo" ? (
                 <div className="mt-5 flex items-center justify-between gap-3">
                   <div className="flex gap-2" role="radiogroup" aria-label="Note color">
                     {NOTE_COLORS.map((color) => (
@@ -778,6 +972,8 @@ export default function FreedomWall() {
                   </div>
                 </div>
 
+                ) : null}
+
                 <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[var(--quiet)] px-4 py-3">
                   <span>
                     <span className="block text-sm font-semibold">Post anonymously</span>
@@ -790,13 +986,19 @@ export default function FreedomWall() {
                   />
                 </label>
 
+                {error ? (
+                  <p role="alert" className="mt-4 text-sm font-medium text-[var(--danger)]">
+                    {error}
+                  </p>
+                ) : null}
+
                 <button
                   type="submit"
-                  disabled={isSubmitting || !content.trim()}
+                  disabled={isSubmitting || preparing || (mode === "text" ? !content.trim() : mode === "photo" ? !picked : false)}
                   className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-sm font-semibold text-white transition hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-50"
                 >
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  {isSubmitting ? "Pinning" : "Pin it"}
+                  {isSubmitting ? (mode === "text" ? "Pinning" : "Uploading") : "Pin it"}
                 </button>
               </form>
             </div>,
@@ -812,7 +1014,7 @@ export default function FreedomWall() {
                 role="dialog"
                 aria-modal="true"
                 className="relative z-10 max-h-[min(84dvh,680px)] w-full max-w-sm overflow-y-auto rounded-[4px] px-6 pt-10 pb-6 shadow-[0_30px_60px_rgba(0,0,0,0.4)]"
-                style={{ backgroundColor: getPostColor(selectedPost) }}
+                style={{ backgroundColor: selectedPost.kind === "photo" ? "#fbfaf7" : getPostColor(selectedPost) }}
               >
                 <span className="absolute left-1/2 top-3 h-4 w-4 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ff8a8a,#d92d2d_55%,#8f1414)] shadow-[0_2px_4px_rgba(0,0,0,0.35)]" aria-hidden="true" />
                 <button
@@ -823,9 +1025,26 @@ export default function FreedomWall() {
                 >
                   <X className="h-5 w-5" />
                 </button>
-                <p className="whitespace-pre-wrap break-words font-[family-name:var(--font-note)] text-[2rem] leading-tight text-[#142033]">
-                  {selectedPost.content}
-                </p>
+                {selectedPost.media_url && (selectedPost.kind === "photo" || selectedPost.kind === "drawing") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={selectedPost.media_url}
+                    alt={selectedPost.kind === "photo" ? "Photo note" : "Drawing note"}
+                    className={`block w-full ${selectedPost.kind === "photo" ? "rounded-[2px]" : ""}`}
+                    style={{
+                      aspectRatio: selectedPost.media_w && selectedPost.media_h ? `${selectedPost.media_w} / ${selectedPost.media_h}` : undefined,
+                    }}
+                  />
+                ) : null}
+                {selectedPost.content ? (
+                  <p
+                    className={`whitespace-pre-wrap break-words font-[family-name:var(--font-note)] leading-tight text-[#142033] ${
+                      selectedPost.kind === "photo" || selectedPost.kind === "drawing" ? "mt-3 text-2xl" : "text-[2rem]"
+                    }`}
+                  >
+                    {selectedPost.content}
+                  </p>
+                ) : null}
                 <p className="mt-6 text-sm font-semibold text-[#142033]/70">
                   {selectedPost.is_anonymous ? "Anonymous" : selectedPost.author_name}
                   <span className="font-normal"> · {timeAgo(selectedPost.created_at)}</span>
