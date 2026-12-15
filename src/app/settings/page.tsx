@@ -1,5 +1,6 @@
 "use client";
 
+import { signedOutPath } from "@/utils/auth-entry";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!loading && !user) {
-      router.replace("/login");
+      router.replace(signedOutPath());
     }
 
     if (profile) {

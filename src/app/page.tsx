@@ -1,5 +1,6 @@
 "use client";
 
+import { signedOutPath } from "@/utils/auth-entry";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -84,7 +85,7 @@ export default function Today() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!loading && !user) router.replace("/login");
+    if (!loading && !user) router.replace(signedOutPath());
   }, [user, loading, router]);
 
   const fetchSchedules = useCallback(async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { signedOutPath } from "@/utils/auth-entry";
 import React from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -12,7 +13,7 @@ export default function ChatPage() {
   const router = useRouter();
 
   React.useEffect(() => {
-    if (!loading && !user) router.replace("/login");
+    if (!loading && !user) router.replace(signedOutPath());
   }, [user, loading, router]);
 
   if (loading || !user) return <AppLoading />;

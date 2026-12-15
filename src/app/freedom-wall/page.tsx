@@ -1,5 +1,6 @@
 "use client";
 
+import { signedOutPath } from "@/utils/auth-entry";
 import React from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -13,7 +14,7 @@ export default function FreedomWallPage() {
 
   React.useEffect(() => {
     if (!loading && !user) {
-      router.replace("/login");
+      router.replace(signedOutPath());
     }
   }, [user, loading, router]);
 
