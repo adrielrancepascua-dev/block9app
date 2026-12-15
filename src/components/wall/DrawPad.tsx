@@ -4,9 +4,11 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { createPortal } from "react-dom";
 import { Check, Eraser, Maximize2, PenLine, Trash2, Undo2 } from "lucide-react";
 
-export type DrawShape = "square" | "wide" | "tall";
+/** "fill" takes the shape of the free space on screen in full screen mode, so the note is as big as it can be. */
+export type DrawShape = "square" | "wide" | "tall" | "fill";
+type FixedShape = Exclude<DrawShape, "fill">;
 
-export const DRAW_SHAPES: Record<DrawShape, { label: string; w: number; h: number }> = {
+export const DRAW_SHAPES: Record<FixedShape, { label: string; w: number; h: number }> = {
   square: { label: "Square", w: 900, h: 900 },
   wide: { label: "Wide", w: 1200, h: 800 },
   tall: { label: "Tall", w: 800, h: 1200 },
@@ -122,7 +124,8 @@ export default function DrawPad({
   const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pushedHistory = useRef(false);
-  const dims = DRAW_SHAPES[shape];
+  const [fillDims, setFillDims] = useState({ w: 1200, h: 800 });
+  const dims = shape === "fill" ? { label: "Fill", ...fillDims } : DRAW_SHAPES[shape];
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -143,7 +146,7 @@ export default function DrawPad({
 
   useEffect(() => {
     redraw();
-  }, [shape, redraw]);
+  }, [dims.w, dims.h, redraw]);
 
   useImperativeHandle(ref, () => ({
     isEmpty: () => strokesRef.current.length === 0,
@@ -162,13 +165,23 @@ export default function DrawPad({
     const stage = stageRef.current;
     if (!stage) return;
     const measure = () => {
-      const scale = Math.min(stage.clientWidth / dims.w, stage.clientHeight / dims.h);
-      setFit({ w: Math.floor(dims.w * scale), h: Math.floor(dims.h * scale) });
+      const sw = stage.clientWidth;
+      const sh = stage.clientHeight;
+      if (!sw || !sh) return;
+      let target = { w: dims.w, h: dims.h };
+      // Until the first stroke, a "fill" note takes the exact shape of the space, sideways or upright.
+      if (shape === "fill" && strokesRef.current.length === 0) {
+        const ratio = Math.min(2.4, Math.max(0.45, sw / sh));
+        target = ratio >= 1 ? { w: 1400, h: Math.round(1400 / ratio) } : { w: Math.round(1400 * ratio), h: 1400 };
+        setFillDims((prev) => (prev.w === target.w && prev.h === target.h ? prev : target));
+      }
+      const scale = Math.min(sw / target.w, sh / target.h);
+      setFit({ w: Math.floor(target.w * scale), h: Math.floor(target.h * scale) });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [fullscreen, dims.w, dims.h]);
+  }, [fullscreen, shape, dims.w, dims.h]);
 
   const closeFullscreen = useCallback(() => {
     setFullscreen(false);
@@ -187,6 +200,8 @@ export default function DrawPad({
   }, [fullscreen, closeFullscreen]);
 
   const openFullscreen = () => {
+    // Nothing drawn yet: make the note as big as the screen allows.
+    if (strokesRef.current.length === 0) onShapeChange("fill");
     setFullscreen(true);
     window.history.pushState({ drawing: true }, "");
     pushedHistory.current = true;
@@ -296,8 +311,26 @@ export default function DrawPad({
     ) : null;
 
   const shapePicker = (compact: boolean) => (
-    <div role="radiogroup" aria-label="Note size" className={compact ? "flex gap-1" : "grid grid-cols-3 gap-2"}>
-      {(Object.keys(DRAW_SHAPES) as DrawShape[]).map((key) => {
+    <div role="radiogroup" aria-label="Note size" className={compact ? "flex gap-1" : `grid gap-2 ${shape === "fill" ? "grid-cols-4" : "grid-cols-3"}`}>
+      {(compact || shape === "fill") ? (
+        <button
+          type="button"
+          role="radio"
+          aria-checked={shape === "fill"}
+          aria-label="Fill the screen"
+          disabled={shape !== "fill" && strokeCount > 0}
+          onClick={() => onShapeChange("fill")}
+          className={`flex items-center justify-center gap-2 border text-sm font-semibold transition disabled:opacity-35 ${
+            compact ? "h-10 w-10 rounded-full" : "min-h-11 rounded-xl"
+          } ${
+            shape === "fill" ? "border-[var(--accent-text)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--line)] text-[var(--muted)] hover:bg-[var(--quiet)]"
+          }`}
+        >
+          <Maximize2 className="h-4 w-4" aria-hidden="true" />
+          {compact ? null : "Fill"}
+        </button>
+      ) : null}
+      {(Object.keys(DRAW_SHAPES) as FixedShape[]).map((key) => {
         const on = key === shape;
         const s = DRAW_SHAPES[key];
         return (
@@ -452,7 +485,7 @@ export default function DrawPad({
             </div>
 
             <div className="relative min-h-0 min-w-0 flex-1">
-              <div ref={stageRef} className="absolute inset-3 flex items-center justify-center">
+              <div ref={stageRef} className="absolute inset-2 flex items-center justify-center">
                 <div
                   className="relative overflow-hidden rounded-[3px] shadow-[0_1px_1px_rgba(70,36,12,0.15),0_12px_24px_rgba(70,36,12,0.18)]"
                   style={{ backgroundColor: background, width: fit?.w ?? 0, height: fit?.h ?? 0 }}
@@ -465,25 +498,23 @@ export default function DrawPad({
 
             {/* Portrait: tools along the bottom. Landscape: a side panel with everything. */}
             <div className="shrink-0 space-y-2.5 border-t border-[var(--line)] px-3 pt-2.5 pb-3 landscape:w-60 landscape:overflow-y-auto landscape:border-t-0 landscape:border-l landscape:pt-3">
-              <button
-                type="button"
-                onClick={done}
-                className="hidden h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-sm font-semibold text-white landscape:flex"
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                Done
-              </button>
-              <div className="hidden items-center justify-between landscape:flex">
-                {shapePicker(true)}
-                <span className="flex">
-                  <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                    <Undo2 className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={clear} disabled={strokeCount === 0} aria-label="Clear drawing" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </span>
+              <div className="hidden items-center gap-1 landscape:flex">
+                <button
+                  type="button"
+                  onClick={done}
+                  className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-sm font-semibold text-white"
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  Done
+                </button>
+                <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
+                  <Undo2 className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={clear} disabled={strokeCount === 0} aria-label="Clear drawing" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
+                  <Trash2 className="h-4 w-4" />
+                </button>
               </div>
+              <div className="hidden landscape:block">{shapePicker(true)}</div>
               <div className="landscape:hidden">{penColors()}</div>
               <div className="hidden landscape:block">{penColors(5)}</div>
               {brushRow(false)}
