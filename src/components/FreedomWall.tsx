@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/context/AuthContext";
 import { db, ownerOnly, pairId, Query, storage, subscribe, uploadImage } from "@/utils/appwrite";
@@ -91,7 +91,6 @@ export default function FreedomWall() {
   const [hearts, setHearts] = useState<Record<string, string[]>>({});
   const [heartsAvailable, setHeartsAvailable] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -114,14 +113,45 @@ export default function FreedomWall() {
     return { x: clamp(x, -maxX, maxX), y: clamp(y, -maxY, maxY) };
   };
 
+  // Panning and zooming write the board's transform straight to the page, at most once per frame,
+  // instead of re-rendering every note on every finger movement. That re-render was the lag.
+  const frameRef = useRef(0);
+  const settleRef = useRef(0);
+  const writeTransform = () => {
+    frameRef.current = 0;
+    const board = boardRef.current;
+    if (!board) return;
+    const { x, y } = panRef.current;
+    board.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${zoomRef.current})`;
+    // Only the zoom label needs React, and only when the number shown changes.
+    setZoom((current) => (Math.round(current * 100) === Math.round(zoomRef.current * 100) ? current : zoomRef.current));
+  };
+
   const applyView = (nextZoom: number, nextPan: { x: number; y: number }) => {
     const scale = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
     const limited = limitPan(nextPan.x, nextPan.y, scale);
     zoomRef.current = scale;
     panRef.current = limited;
-    setZoom(scale);
-    setPan(limited);
+    const board = boardRef.current;
+    if (board) {
+      // While moving, let the GPU slide the already-drawn board. Shortly after it stops,
+      // drop the hint so the browser redraws it sharp at the new zoom.
+      board.style.willChange = "transform";
+      window.clearTimeout(settleRef.current);
+      settleRef.current = window.setTimeout(() => {
+        if (boardRef.current) boardRef.current.style.willChange = "auto";
+      }, 220);
+    }
+    if (!frameRef.current) frameRef.current = window.requestAnimationFrame(writeTransform);
   };
+
+  useLayoutEffect(() => {
+    writeTransform();
+    return () => {
+      window.cancelAnimationFrame(frameRef.current);
+      window.clearTimeout(settleRef.current);
+    };
+  }, []);
 
   /** Where the middle of the screen is on the board, in board percent. */
   const viewCenter = () => {
@@ -644,27 +674,10 @@ export default function FreedomWall() {
 
   const canErase = (post: Post) => profile?.role === "admin" || post.author_id === user?.id;
   const zoomPercent = Math.round(zoom * 100);
-  const stackRank = new Map([...posts].sort((a, b) => stackKey(a) - stackKey(b)).map((post, index) => [post.id, index]));
-
-  return (
-    <div className="relative flex h-full flex-col pb-[calc(4.6rem+env(safe-area-inset-bottom))] md:pb-4" style={corkStyle}>
-      <div
-        ref={viewportRef}
-        className="relative min-h-0 flex-1 touch-none overflow-hidden bg-[#6a3d22]"
-        onPointerDown={onBoardPointerDown}
-        onPointerMove={onBoardPointerMove}
-        onPointerUp={onBoardPointerUp}
-        onPointerCancel={onBoardPointerUp}
-      >
-        <div
-          ref={boardRef}
-          className="absolute left-1/2 top-1/2 h-[400%] w-[400%] origin-center"
-          style={{
-            ...corkStyle,
-            transform: `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px)) scale(${zoom})`,
-          }}
-        >
-        {posts.map((post) => {
+  // Rebuilt only when the notes themselves change, not while the board pans or zooms.
+  const noteCards = useMemo(() => {
+    const stackRank = new Map([...posts].sort((a, b) => stackKey(a) - stackKey(b)).map((post, index) => [post.id, index]));
+    return posts.map((post) => {
           const layer = 10 + (stackRank.get(post.id) ?? 0);
           const rotate = post.id ? (post.id.charCodeAt(0) % 7) - 3 : 0;
           const dragging = draggingId === post.id;
@@ -736,8 +749,28 @@ export default function FreedomWall() {
               </span>
             </button>
           );
-        })}
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posts, draggingId, hearts, heartsAvailable, user?.id]);
+
+  return (
+    <div className="relative flex h-full flex-col pb-[calc(4.6rem+env(safe-area-inset-bottom))] md:pb-4" style={corkStyle}>
+      <div
+        ref={viewportRef}
+        className="relative min-h-0 flex-1 touch-none overflow-hidden bg-[#6a3d22]"
+        onPointerDown={onBoardPointerDown}
+        onPointerMove={onBoardPointerMove}
+        onPointerUp={onBoardPointerUp}
+        onPointerCancel={onBoardPointerUp}
+      >
+        <div
+          ref={boardRef}
+          className="absolute left-1/2 top-1/2 h-[400%] w-[400%] origin-center"
+          style={corkStyle}
+        >
+        {noteCards}
         </div>
+
 
         {/* Floating toolbar */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 bg-gradient-to-b from-[#3a2412]/45 to-transparent px-3 pt-3 pb-8 sm:px-4">
