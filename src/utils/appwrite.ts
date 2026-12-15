@@ -1,4 +1,4 @@
-import { Account, AppwriteException, Client, ID, Permission, Query, Role, Storage, TablesDB, type Models } from "appwrite";
+import { Account, AppwriteException, Client, ExecutionMethod, Functions, ID, Permission, Query, Role, Storage, TablesDB, type Models } from "appwrite";
 
 import { APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, DATABASE_ID, MEDIA_BUCKET } from "@/utils/appwrite-config";
 
@@ -8,6 +8,29 @@ export const client = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APP
 export const account = new Account(client);
 export const tables = new TablesDB(client);
 export const storage = new Storage(client);
+export const functions = new Functions(client);
+
+/**
+ * Run an Appwrite Function and wait for its JSON reply. Returns an error message if the call
+ * or the function itself failed.
+ */
+export async function runFunction(functionId: string, body: unknown): Promise<{ error: string | null }> {
+  try {
+    const execution = await functions.createExecution({
+      functionId,
+      body: JSON.stringify(body),
+      async: false,
+      method: ExecutionMethod.POST,
+      headers: { "content-type": "application/json" },
+    });
+    if (execution.status !== "completed" || execution.responseStatusCode >= 400) {
+      return { error: `Function ${functionId} failed (${execution.responseStatusCode})` };
+    }
+    return { error: null };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 export { ID, Permission, Query, Role };
 

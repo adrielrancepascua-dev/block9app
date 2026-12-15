@@ -3,7 +3,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/context/AuthContext";
-import { db, ownerOnly, pairId, Query, storage, subscribe, uploadImage } from "@/utils/appwrite";
+import { db, ownerOnly, pairId, Query, runFunction, storage, subscribe, uploadImage } from "@/utils/appwrite";
 import { MEDIA_BUCKET } from "@/utils/appwrite-config";
 import DrawPad, { type DrawPadHandle, type DrawShape } from "@/components/wall/DrawPad";
 import { NOTE_FONTS, noteFont, scaledSize, type NoteFontId } from "@/components/wall/fonts";
@@ -503,7 +503,13 @@ export default function FreedomWall() {
     const next = { x: Math.round(drag.x), y: Math.round(drag.y), z: Date.now() };
     setPosts((prev) => prev.map((post) => (post.id === drag.id ? { ...post, x_pos: next.x, y_pos: next.y, z: next.z } : post)));
 
-    const { error: updateError } = await db.update("freedom_wall", drag.id, { x_pos: next.x, y_pos: next.y, z: next.z });
+    // Your own notes (or any note, for admins) save directly. Anyone else's note moves through the
+    // move-note function, which can only change where a note sits, never what it says.
+    const post = posts.find((item) => item.id === drag.id);
+    const direct = profile?.role === "admin" || post?.author_id === user?.id;
+    const { error: updateError } = direct
+      ? await db.update("freedom_wall", drag.id, { x_pos: next.x, y_pos: next.y, z: next.z })
+      : await runFunction("move-note", { id: drag.id, x: next.x, y: next.y, z: next.z });
     if (updateError) {
       setPosts((prev) =>
         prev.map((post) => (post.id === drag.id ? { ...post, x_pos: drag.originX, y_pos: drag.originY } : post))
