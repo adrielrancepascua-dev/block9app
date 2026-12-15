@@ -31,8 +31,13 @@ interface Post {
   media_url?: string | null;
   media_w?: number | null;
   media_h?: number | null;
+  /** Stacking order: when the note was last dragged (ms). Higher sits on top. */
+  z?: number | null;
   profiles?: ProfileData;
 }
+
+/** Notes never dragged stack by age, so newer notes cover older ones. */
+const stackKey = (post: Post) => post.z ?? (Date.parse(post.created_at) || 0);
 
 interface DragState {
   id: string;
@@ -247,6 +252,7 @@ export default function FreedomWall() {
                   y_pos: row.y_pos ?? post.y_pos,
                   content: row.content ?? post.content,
                   is_anonymous: row.is_anonymous ?? post.is_anonymous,
+                  z: row.z ?? post.z,
                 }
               : post
           )
@@ -410,6 +416,7 @@ export default function FreedomWall() {
       x_pos: placedX,
       y_pos: placedY,
       kind,
+      z: Date.now(),
       ...(media ?? {}),
     };
 
@@ -457,10 +464,10 @@ export default function FreedomWall() {
     setDraggingId(null);
     if (!drag || !drag.moved || drag.id.startsWith("temp-")) return;
 
-    const next = { x: Math.round(drag.x), y: Math.round(drag.y) };
-    setPosts((prev) => prev.map((post) => (post.id === drag.id ? { ...post, x_pos: next.x, y_pos: next.y } : post)));
+    const next = { x: Math.round(drag.x), y: Math.round(drag.y), z: Date.now() };
+    setPosts((prev) => prev.map((post) => (post.id === drag.id ? { ...post, x_pos: next.x, y_pos: next.y, z: next.z } : post)));
 
-    const { error: updateError } = await db.update("freedom_wall", drag.id, { x_pos: next.x, y_pos: next.y });
+    const { error: updateError } = await db.update("freedom_wall", drag.id, { x_pos: next.x, y_pos: next.y, z: next.z });
     if (updateError) {
       setPosts((prev) =>
         prev.map((post) => (post.id === drag.id ? { ...post, x_pos: drag.originX, y_pos: drag.originY } : post))
@@ -637,6 +644,7 @@ export default function FreedomWall() {
 
   const canErase = (post: Post) => profile?.role === "admin" || post.author_id === user?.id;
   const zoomPercent = Math.round(zoom * 100);
+  const stackRank = new Map([...posts].sort((a, b) => stackKey(a) - stackKey(b)).map((post, index) => [post.id, index]));
 
   return (
     <div className="relative flex h-full flex-col pb-[calc(4.6rem+env(safe-area-inset-bottom))] md:pb-4" style={corkStyle}>
@@ -657,6 +665,7 @@ export default function FreedomWall() {
           }}
         >
         {posts.map((post) => {
+          const layer = 10 + (stackRank.get(post.id) ?? 0);
           const rotate = post.id ? (post.id.charCodeAt(0) % 7) - 3 : 0;
           const dragging = draggingId === post.id;
           const box = noteBox(post);
@@ -679,13 +688,14 @@ export default function FreedomWall() {
                 isPhoto ? "p-2 pb-2.5" : isDrawing ? "p-0 pb-2.5" : "p-3"
               } ${
                 dragging
-                  ? "z-30 cursor-grabbing shadow-[0_22px_32px_rgba(70,36,12,0.35)]"
-                  : "z-10 cursor-grab shadow-[0_1px_1px_rgba(70,36,12,0.15),0_10px_16px_rgba(70,36,12,0.22)]"
+                  ? "cursor-grabbing shadow-[0_22px_32px_rgba(70,36,12,0.35)]"
+                  : "cursor-grab shadow-[0_1px_1px_rgba(70,36,12,0.15),0_10px_16px_rgba(70,36,12,0.22)]"
               } ${post.id.startsWith("temp-") ? "opacity-80" : ""}`}
               style={{
                 top: `${post.y_pos}%`,
                 left: `${post.x_pos}%`,
                 width: box.width,
+                zIndex: dragging ? 100000 : layer,
                 backgroundColor: isPhoto ? "#fbfaf7" : getPostColor(post),
                 transform: `translate(-50%, -50%) rotate(${dragging ? 0 : rotate}deg) scale(${dragging ? 1.05 : 1})`,
                 minHeight: isPhoto || isDrawing ? undefined : "7.25rem",
