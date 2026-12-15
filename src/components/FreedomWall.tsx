@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { db, ownerOnly, pairId, Query, storage, subscribe, uploadImage } from "@/utils/appwrite";
 import { MEDIA_BUCKET } from "@/utils/appwrite-config";
 import DrawPad, { type DrawPadHandle, type DrawShape } from "@/components/wall/DrawPad";
+import { NOTE_FONTS, noteFont, scaledSize, type NoteFontId } from "@/components/wall/fonts";
 import { fileIdFromUrl, noteBox, prepareImage, type NoteKind, type PreparedImage } from "@/components/wall/media";
 import { loadProfiles } from "@/utils/profiles";
 import { useVisibleInterval } from "@/utils/use-visible-interval";
@@ -31,6 +32,7 @@ interface Post {
   media_url?: string | null;
   media_w?: number | null;
   media_h?: number | null;
+  font?: NoteFontId | null;
   /** Stacking order: when the note was last dragged (ms). Higher sits on top. */
   z?: number | null;
   profiles?: ProfileData;
@@ -75,6 +77,8 @@ export default function FreedomWall() {
   const [noteColor, setNoteColor] = useState(NOTE_COLORS[0]);
   const [composerOpen, setComposerOpen] = useState(false);
   const [mode, setMode] = useState<NoteKind>("text");
+  const [textFont, setTextFont] = useState<NoteFontId>("hand");
+  const [confirmEraseId, setConfirmEraseId] = useState<string | null>(null);
   const [picked, setPicked] = useState<PreparedImage | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [drawShape, setDrawShape] = useState<DrawShape>("square");
@@ -365,6 +369,7 @@ export default function FreedomWall() {
     if (picked) URL.revokeObjectURL(picked.previewUrl);
     setPicked(null);
     setMode("text");
+    setTextFont("hand");
   };
 
   const pickImage = async (file: File | undefined) => {
@@ -446,6 +451,7 @@ export default function FreedomWall() {
       x_pos: placedX,
       y_pos: placedY,
       kind,
+      ...(kind === "text" && textFont !== "hand" ? { font: textFont } : {}),
       z: Date.now(),
       ...(media ?? {}),
     };
@@ -727,8 +733,8 @@ export default function FreedomWall() {
                 />
               ) : (
                 <span
-                  className="mt-3 font-[family-name:var(--font-note)] leading-tight text-[#142033] [overflow-wrap:anywhere]"
-                  style={{ fontSize: box.fontSize, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: box.lines, overflow: "hidden" }}
+                  className="mt-3 leading-tight text-[#142033] [overflow-wrap:anywhere]"
+                  style={{ fontFamily: noteFont(post.font).family, fontSize: scaledSize(box.fontSize, post.font), display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: box.lines, overflow: "hidden" }}
                 >
                   {post.content}
                 </span>
@@ -937,7 +943,8 @@ export default function FreedomWall() {
                     rows={5}
                     autoFocus
                     placeholder="Write it the way you'd say it…"
-                    className="w-full resize-none bg-transparent font-[family-name:var(--font-note)] text-[1.6rem] leading-tight text-[#142033] outline-none placeholder:text-[#142033]/40"
+                    className="w-full resize-none bg-transparent leading-tight text-[#142033] outline-none placeholder:text-[#142033]/40"
+                    style={{ fontFamily: noteFont(textFont).family, fontSize: scaledSize("1.6rem", textFont) }}
                     value={content}
                     onChange={(event) => setContent(event.target.value)}
                     disabled={isSubmitting}
@@ -949,6 +956,31 @@ export default function FreedomWall() {
                   </div>
                 </div>
 
+                ) : null}
+
+                {mode === "text" ? (
+                  <div role="radiogroup" aria-label="Font" className="mt-4 grid grid-cols-5 gap-1.5">
+                    {NOTE_FONTS.map((font) => {
+                      const on = textFont === font.id;
+                      return (
+                        <button
+                          key={font.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          onClick={() => setTextFont(font.id)}
+                          className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 transition ${
+                            on ? "border-[var(--accent-text)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--line)] text-[var(--muted)] hover:bg-[var(--quiet)]"
+                          }`}
+                        >
+                          <span style={{ fontFamily: font.family, fontSize: scaledSize("1.35rem", font.id) }} className="leading-none" aria-hidden="true">
+                            Aa
+                          </span>
+                          <span className="w-full truncate text-center text-[0.65rem] font-semibold">{font.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : mode === "photo" ? (
                   <div>
                     <input
@@ -1102,9 +1134,14 @@ export default function FreedomWall() {
                 ) : null}
                 {selectedPost.content ? (
                   <p
-                    className={`whitespace-pre-wrap break-words font-[family-name:var(--font-note)] leading-tight text-[#142033] ${
-                      selectedPost.kind === "photo" || selectedPost.kind === "drawing" ? "mt-3 text-2xl" : "text-[2rem]"
+                    className={`whitespace-pre-wrap break-words leading-tight text-[#142033] ${
+                      selectedPost.kind === "photo" || selectedPost.kind === "drawing" ? "mt-3 font-[family-name:var(--font-note)] text-2xl" : ""
                     }`}
+                    style={
+                      selectedPost.kind === "photo" || selectedPost.kind === "drawing"
+                        ? undefined
+                        : { fontFamily: noteFont(selectedPost.font).family, fontSize: scaledSize("2rem", selectedPost.font) }
+                    }
                   >
                     {selectedPost.content}
                   </p>
@@ -1134,10 +1171,10 @@ export default function FreedomWall() {
                     );
                   })()
                 ) : null}
-                {canErase(selectedPost) ? (
+                {canErase(selectedPost) && confirmEraseId !== selectedPost.id ? (
                   <button
                     type="button"
-                    onClick={() => handleDelete(selectedPost.id)}
+                    onClick={() => setConfirmEraseId(selectedPost.id)}
                     className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#142033]/10 px-4 text-sm font-semibold text-[#7a1f2a] transition hover:bg-[#142033]/15"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1145,6 +1182,29 @@ export default function FreedomWall() {
                   </button>
                 ) : null}
                 </div>
+                {canErase(selectedPost) && confirmEraseId === selectedPost.id ? (
+                  <div role="alertdialog" aria-label="Erase this note?" ref={(el) => el?.scrollIntoView({ block: "nearest", behavior: "smooth" })} className="mt-3 flex items-center gap-2 rounded-2xl bg-[#142033]/10 p-2 pl-4">
+                    <span className="mr-auto text-sm font-semibold text-[#142033]">Erase this note for everyone?</span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmEraseId(null)}
+                      className="min-h-10 rounded-full px-3 text-sm font-semibold text-[#142033]/70 hover:text-[#142033]"
+                    >
+                      Keep
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmEraseId(null);
+                        void handleDelete(selectedPost.id);
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#b4232f] px-4 text-sm font-semibold text-white"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Erase
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>,
             document.body

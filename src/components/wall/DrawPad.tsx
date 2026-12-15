@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { Check, Eraser, Maximize2, PenLine, Trash2, Undo2 } from "lucide-react";
+import { Check, Eraser, Maximize2, PenLine, Redo2, Trash2, Undo2 } from "lucide-react";
 
 /** "fill" takes the shape of the free space on screen in full screen mode, so the note is as big as it can be. */
 export type DrawShape = "square" | "wide" | "tall" | "fill";
@@ -117,6 +117,10 @@ export default function DrawPad({
   const strokesRef = useRef<Stroke[]>([]);
   const activeRef = useRef<{ pointerId: number; stroke: Stroke } | null>(null);
   const [strokeCount, setStrokeCount] = useState(0);
+  /** Strokes taken back by Undo, newest last. A new stroke or Clear empties it. */
+  const redoRef = useRef<Stroke[]>([]);
+  const [redoCount, setRedoCount] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [color, setColor] = useState(PEN_COLORS[0]);
   const [size, setSize] = useState(SIZES[1].px);
   const [erasing, setErasing] = useState(false);
@@ -247,6 +251,11 @@ export default function DrawPad({
     const stroke: Stroke = { color, size, erase: erasing, points: [toCanvas(canvas, event.clientX, event.clientY)] };
     activeRef.current = { pointerId: event.pointerId, stroke };
     strokesRef.current.push(stroke);
+    if (redoRef.current.length) {
+      redoRef.current = [];
+      setRedoCount(0);
+    }
+    setConfirmClear(false);
     const ctx = canvas.getContext("2d");
     if (ctx) dot(ctx, stroke);
   };
@@ -274,17 +283,68 @@ export default function DrawPad({
 
   const undo = () => {
     endStroke();
-    strokesRef.current.pop();
+    const stroke = strokesRef.current.pop();
+    if (stroke) {
+      redoRef.current.push(stroke);
+      setRedoCount(redoRef.current.length);
+    }
     setStrokeCount(strokesRef.current.length);
     redraw();
+  };
+
+  const redo = () => {
+    endStroke();
+    const stroke = redoRef.current.pop();
+    if (!stroke) return;
+    strokesRef.current.push(stroke);
+    setRedoCount(redoRef.current.length);
+    setStrokeCount(strokesRef.current.length);
+    const ctx = canvasRef.current?.getContext("2d");
+    if (ctx) paint(ctx, stroke);
   };
 
   const clear = () => {
     activeRef.current = null;
     strokesRef.current = [];
+    redoRef.current = [];
     setStrokeCount(0);
+    setRedoCount(0);
+    setConfirmClear(false);
     redraw();
   };
+
+  /** Undo, Redo and Clear (Clear asks first). */
+  const historyButtons = (iconClass: string, extra = "") => (
+    <>
+      <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} ${extra} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
+        <Undo2 className={iconClass} />
+      </button>
+      <button type="button" onClick={redo} disabled={redoCount === 0} aria-label="Redo" className={`${tool} ${extra} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
+        <Redo2 className={iconClass} />
+      </button>
+      <button
+        type="button"
+        onClick={() => setConfirmClear(true)}
+        disabled={strokeCount === 0}
+        aria-label="Clear drawing"
+        className={`${tool} ${extra} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}
+      >
+        <Trash2 className={iconClass} />
+      </button>
+    </>
+  );
+
+  const clearConfirm = confirmClear ? (
+    <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-2xl bg-[#142033]/90 p-1.5 pl-4 text-white shadow-lg backdrop-blur-sm" role="alertdialog" aria-label="Clear the whole drawing?">
+      <span className="mr-auto text-sm font-semibold">Clear the whole drawing?</span>
+      <button type="button" onClick={() => setConfirmClear(false)} className="min-h-10 rounded-full px-3 text-sm font-semibold text-white/80 hover:text-white">
+        Keep
+      </button>
+      <button type="button" onClick={clear} className="min-h-10 rounded-full bg-[#d6404c] px-4 text-sm font-semibold text-white">
+        Clear
+      </button>
+    </div>
+  ) : null;
 
   const tool = "flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition";
 
@@ -422,12 +482,7 @@ export default function DrawPad({
       {withHistory ? (
         <>
           <span className="flex-1" />
-          <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={clear} disabled={strokeCount === 0} aria-label="Clear drawing" className={`${tool} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-            <Trash2 className="h-4 w-4" />
-          </button>
+          {historyButtons("h-4 w-4", "px-2")}
         </>
       ) : null}
     </div>
@@ -472,12 +527,6 @@ export default function DrawPad({
             <div className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 py-2 landscape:hidden">
               {shapePicker(true)}
               <span className="flex-1" />
-              <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                <Undo2 className="h-5 w-5" />
-              </button>
-              <button type="button" onClick={clear} disabled={strokeCount === 0} aria-label="Clear drawing" className={`${tool} text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                <Trash2 className="h-5 w-5" />
-              </button>
               <button type="button" onClick={done} className="flex h-10 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-semibold text-white">
                 <Check className="h-4 w-4" aria-hidden="true" />
                 Done
@@ -492,6 +541,7 @@ export default function DrawPad({
                 >
                   {canvasEl}
                   {hint}
+                  {clearConfirm}
                 </div>
               </div>
             </div>
@@ -507,17 +557,13 @@ export default function DrawPad({
                   <Check className="h-4 w-4" aria-hidden="true" />
                   Done
                 </button>
-                <button type="button" onClick={undo} disabled={strokeCount === 0} aria-label="Undo" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                  <Undo2 className="h-4 w-4" />
-                </button>
-                <button type="button" onClick={clear} disabled={strokeCount === 0} aria-label="Clear drawing" className={`${tool} px-2 text-[var(--muted)] hover:bg-[var(--quiet)] disabled:opacity-40`}>
-                  <Trash2 className="h-4 w-4" />
-                </button>
               </div>
+              <div className="hidden items-center justify-between landscape:flex">{historyButtons("h-4 w-4", "flex-1")}</div>
               <div className="hidden landscape:block">{shapePicker(true)}</div>
               <div className="landscape:hidden">{penColors()}</div>
               <div className="hidden landscape:block">{penColors(5)}</div>
-              {brushRow(false)}
+              <div className="landscape:hidden">{brushRow(true)}</div>
+              <div className="hidden landscape:block">{brushRow(false)}</div>
               {paperPicker ? (
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-[var(--muted)]">Paper</span>
@@ -543,6 +589,7 @@ export default function DrawPad({
       >
         {canvasEl}
         {hint}
+        {clearConfirm}
         <button
           type="button"
           onClick={openFullscreen}
