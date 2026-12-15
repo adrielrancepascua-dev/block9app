@@ -70,6 +70,23 @@ textarea {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Feel like an app: pressing and holding text or pictures doesn't select them or pop up a menu.
+   Anything you can type in stays selectable, so copy and paste still work there. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 :where(button, a, [role="button"]):focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;

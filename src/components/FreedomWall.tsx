@@ -969,7 +969,7 @@ export default function FreedomWall() {
                   </div>
                 ) : (
                   <div>
-                    <DrawPad ref={drawRef} background={noteColor} shape={drawShape} onShapeChange={setDrawShape} />
+                    <DrawPad ref={drawRef} background={noteColor} shape={drawShape} onShapeChange={setDrawShape} paperColors={NOTE_COLORS} onBackgroundChange={setNoteColor} />
                     <input
                       value={content}
                       onChange={(event) => setContent(event.target.value)}
