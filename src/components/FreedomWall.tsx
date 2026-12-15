@@ -469,20 +469,34 @@ export default function FreedomWall() {
     }
   };
 
+  /** A second finger means zoom: put a note that was being dragged back where it was, without saving or opening it. */
+  const cancelNoteDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    setDraggingId(null);
+    setPosts((prev) => prev.map((post) => (post.id === drag.id ? { ...post, x_pos: drag.originX, y_pos: drag.originY } : post)));
+  };
+
+  const startPinch = () => {
+    const points = [...pointersRef.current.values()];
+    cancelNoteDrag();
+    panDragRef.current = null;
+    pinchRef.current = {
+      dist: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1,
+      zoom: zoomRef.current,
+      panX: panRef.current.x,
+      panY: panRef.current.y,
+    };
+  };
+
   const onBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("[data-note-card='true'], [data-zoom-control='true'], [data-board-ui='true']")) return;
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
     if (pointersRef.current.size >= 2) {
-      const points = [...pointersRef.current.values()];
-      pinchRef.current = {
-        dist: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1,
-        zoom: zoomRef.current,
-        panX: panRef.current.x,
-        panY: panRef.current.y,
-      };
-      panDragRef.current = null;
+      startPinch();
       return;
     }
     if (zoomRef.current > MIN_ZOOM + 0.02) {
@@ -538,6 +552,13 @@ export default function FreedomWall() {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    // Every finger counts toward a pinch, even one that started on a note.
+    // Its move and up events still bubble to the board, which does the zooming.
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size >= 2) {
+      startPinch();
+      return;
+    }
     dragRef.current = {
       id: post.id,
       pointerId: event.pointerId,
@@ -553,7 +574,7 @@ export default function FreedomWall() {
   };
 
   const onNotePointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
+    if (pinchRef.current || !dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
     moveDrag(event.clientX, event.clientY);
   };
 
